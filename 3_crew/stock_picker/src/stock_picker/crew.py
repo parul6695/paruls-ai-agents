@@ -48,7 +48,7 @@ class StockPicker():
         return Agent(
             config=self.agents_config['trending_company_finder'], # type: ignore[index]
             tools=[SerperDevTool()],
-            memory=False,
+            memory=True,
             verbose=True
         )
 
@@ -57,14 +57,14 @@ class StockPicker():
         return Agent(
             config=self.agents_config['financial_researcher'], # type: ignore[index]
             tools=[SerperDevTool()],
-            memory=False,
+            memory=True,
             verbose=True
         )
     
     @agent
     def stock_picker(self) -> Agent:
         return Agent(config=self.agents_config['stock_picker'], 
-                     tools=[send_push_notification], memory=False)
+                     tools=[send_push_notification], memory=True)
 
     # To learn more about structured task outputs,
     # task dependencies, and task callbacks, check out the documentation:
@@ -104,9 +104,9 @@ class StockPicker():
             agents=self.agents, # Automatically created by the @agent decorator
             tasks=self.tasks, # Automatically created by the @task decorator
             process=Process.sequential,
-            memory=False,
+            memory=True,
             verbose=True,
             tracing=True,
             # manager_agent=manager,
-            # process=Process.hierarchical, # In case you wanna use that instead https://docs.crewai.com/how-to/Hierarchical/
+         # In case you wanna use that instead https://docs.crewai.com/how-to/Hierarchical/
         )
