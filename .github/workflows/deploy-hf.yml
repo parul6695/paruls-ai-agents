@@ -1,0 +1,35 @@
+name: Deploy resume to Hugging Face
+
+# Auto-redeploy the digital-resume Space whenever the app or its content changes.
+# The HF Space (parul6695/paruls-ai-resume) expects the app files at its repo root,
+# but here they live under 1_digital_resume/, so we push just that subtree.
+on:
+  push:
+    branches: [main]
+    paths: ["1_digital_resume/**"]
+  workflow_dispatch: {}  # allow manual runs from the Actions tab
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (full history for subtree split)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push 1_digital_resume subtree to the HF Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::HF_TOKEN secret is not set. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          # Split the subfolder into a standalone commit and force-push it as the Space root.
+          SUBTREE_SHA="$(git subtree split --prefix 1_digital_resume main)"
+          git push --force \
+            "https://parul6695:${HF_TOKEN}@huggingface.co/spaces/parul6695/paruls-ai-resume" \
+            "${SUBTREE_SHA}:main"
