@@ -5,6 +5,62 @@ Experienced in Python, Java, Microservices, Cloud (Azure, AWS), and AI orchestra
 Proven track record in AI automation, API development, and AI-powered solutions, reducing manual effort by 50% and enhancing system efficiency. 
 Passionate about AI innovation, large-scale system design, and solving complex engineering challenges. Always exploring cutting-edge AI technologies to drive business impact.
 
+
+Recent personal projects i have worked on AI/LLM/FDE related :
+
+Aegis — Autonomous Personal-Finance Guardian (end-to-end agentic AI system)
+Solo project, 2026. Python, OpenAI SDK, CrewAI, MCP, Chroma, scikit-learn, Gradio, pydantic, uv.
+
+What it is:
+An autonomous agent that connects to my real credit cards, reads each statement , categorizes every transaction, and proactively flags money leaks — duplicate
+charges, silent subscription price hikes, wasted spend — before the bill is due, then
+answers plain-English questions about where my money goes. I built it end to end to prove
+out the full lifecycle of a trustworthy LLM product, not just a demo: ingestion, RAG,
+multi-agent orchestration, evaluation, observability, drift detection, and a feedback loop.
+
+What I built (highlights):
+- Issuer-agnostic ingestion that handles CSV, PDF, and a live financial-data aggregator
+  API (HMAC-SHA256 signed REST), with PII redaction and auto sign-detection — removing the
+  manual "download and upload a statement" step entirely. Works with any bank, no bank
+  names hard-coded.
+- A multi-agent crew (analyst -> risk critic -> notifier) on CrewAI, with a deterministic
+  guardrail that recomputes every dollar figure from the source transactions so the agent
+  physically cannot report an invented or mis-summed total (LLMs are unreliable at
+  arithmetic — the guardrail makes the number trustworthy).
+- A grounded chat assistant: streaming Gradio UI with function-calling over a shared
+  analysis layer plus semantic transaction search on a Chroma vector store — answers are
+  cited from tools, never hallucinated.
+- A custom MCP (Model Context Protocol) server that exposes Aegis's finance logic as tools,
+  so other agents/hosts can consume it — plus an MCP client agent that uses those tools.
+- A production-style evaluation + observability stack: a hand-labeled golden set,
+  categorization accuracy, a deterministic "groundedness" score, LLM-as-judge, per-call
+  cost/latency/token tracing, and a drift monitor that fails CI on regression.
+- A frontier-model bake-off (accuracy vs latency vs cost across models) with live pricing —
+  used it to justify shipping gpt-4o-mini over gpt-4o at ~16x lower cost for equal accuracy.
+- A closed feedback loop: I correct a category in a review UI -> the correction is promoted
+  into the golden set -> the classical categorizer retrains -> accuracy on real transactions
+  went from 54% to 75% (+21 points) off a handful of corrections. Also benchmarked the full
+  model spectrum — rules -> classical ML (TF-IDF + LogReg) -> LLM -> fine-tuned (QLoRA/OpenAI).
+
+Why it matters: it's a concrete, measurable answer to the questions real teams ask — how do
+you take an LLM feature from pilot to production, ground it so people trust it, measure
+success beyond accuracy, handle drift, and decide rules vs. classical ML vs. LLM vs.
+fine-tuning — all backed by numbers, on a finance problem, which is my domain.
+
+
+Recent courses I have completed to update myself with AI and LLM:
+
+- "Become an LLM Engineer in 8 weeks" (Ed Donner) — building and deploying LLM apps with
+  RAG, fine-tuning (LoRA/QLoRA), multi-modal processing, frontier vs open-source model
+  selection, and an autonomous multi-agent capstone.
+  
+- "Master AI Agents in 30 days" (Ed Donner) — 8 real-world agent projects across OpenAI
+  Agents SDK, CrewAI, LangGraph, AutoGen, and MCP, culminating in a multi-agent system
+  powered by multiple MCP servers and tools.
+  (Both directly applied in the Aegis project above.)
+
+
+
 My Job History : Latest to Oldest : 
 
 Expedia Group, Seattle, US - Software Development Engineer II October 2022 – Present
