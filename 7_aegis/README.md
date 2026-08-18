@@ -17,65 +17,52 @@ This is a portfolio-grade project demonstrating the skills from Ed Donner's
 | Phase | Scope | Status |
 |-------|-------|--------|
 | **1** | Ingestion + RAG + rule/LLM leak monitor + 1 notification + stubbed eval + tracing | ✅ done |
+| **2a** | Real-data ingestion (`sources/`): issuer-agnostic CSV + PDF, PII redaction, merchant normalization, LLM header-mapping, LLM PDF-structuring, auto sign-detection, statement-labels-as-eval, automated aggregator-API pull (Sophtron live) | ✅ done |
+| **3** | Streaming Gradio chat grounded in Chroma RAG + shared `analysis.py` service layer + frontier model bake-off | ✅ done |
 | **4** | CrewAI multi-agent crew (analyst → critic → notifier) over the Phase-1 tools | ✅ done |
 | **4.5** | Trust layer: metrics engine (groundedness, LLM-judge, cost/latency) + Gradio dashboard | ✅ done |
 | **4.6** | Drift monitor: baseline-vs-latest regression gate + scheduled alert job | ✅ done |
+| **6** | MCP server + client (agents call Aegis tools over stdio); packaged & installable as `aegis-finance-mcp` | ✅ done |
 | **9** | Fine-tuning: dataset + classical-ML bake-off + OpenAI FT (deprecated) + QLoRA (Colab) | ✅ done |
-| **2a** | Real-data ingestion (`sources/`): issuer-agnostic CSV + PDF, PII redaction, merchant normalization, LLM header-mapping, LLM PDF-structuring, auto sign-detection, statement-labels-as-eval, automated aggregator-API pull | ✅ done |
+| **10** | Feedback loop: correct → golden set → retrain → deploy, with measured before/after | ✅ done |
 | 2b | Multi-modal receipts (vision) + Whisper audio + web enrichment ingestion | ⬜ |
-| 3 | Full eval harness (LLM-as-judge, groundedness) wired into CI | ⬜ |
-| 4 | Langfuse / Phoenix observability dashboard | ⬜ |
-| 5 | Feedback UI → golden set → fine-tuned categorizer (open beats frontier story) | ⬜ |
+| — | Full eval harness (LLM-as-judge, groundedness) wired into CI | ⬜ |
+| — | Langfuse / Phoenix observability dashboard | ⬜ |
 
-## Phase 1 layout
+## Project layout
 
 ```
 7_aegis/
-├── README.md
-├── requirements.txt
-├── .env.example
-├── data/
-│   ├── sample_statement.csv     # fake transactions to run against
-│   ├── sample_card_statement.csv # synthetic card CSV (headers + Category col)
-│   └── sample_card_statement.pdf # synthetic card PDF statement
-├── private/                     # git-ignored: drop your REAL statements here
-├── aegis/
+├── README.md · ARCHITECTURE.md · PLAN.md   # docs (start with ARCHITECTURE.md)
+├── pyproject.toml · LICENSE · requirements.txt · .env.example
+├── data/                        # synthetic samples (safe to run against)
+│   ├── sample_statement.csv · sample_card_statement.csv · sample_card_statement.pdf
+│   └── finetune_{train,val,test}.jsonl   # generated fine-tuning splits
+├── private/                     # git-ignored: your REAL statements, golden set, feedback
+├── artifacts/                   # git-ignored: eval_history / llm_calls / traces / trained models
+├── aegis/                       # the installable package (shipped as `aegis-finance-mcp`)
+│   ├── analysis.py              # shared service layer (used by chat, MCP, crew, eval)
 │   ├── config.py                # env + model config (cheap vs frontier routing)
 │   ├── models.py                # Pydantic domain models
-│   ├── ingestion/
-│   │   ├── parser.py            # CSV/PDF -> Transaction[]
-│   │   └── categorizer.py       # rule-based + LLM fallback categorization
-│   ├── sources/                 # Phase 2a: real card/bank ingestion (issuer-agnostic)
-│   │   ├── __init__.py          # load_source() factory: picks CSV vs PDF by extension
-│   │   ├── base.py              # TransactionSource protocol
-│   │   ├── redact.py            # strip card/account numbers before storage/LLM
-│   │   ├── normalize.py         # clean noisy merchant descriptors
-│   │   ├── csv_mapper.py        # map headers -> schema (aliases, LLM fallback)
-│   │   ├── csv_source.py        # CsvStatementSource (auto sign-detection)
-│   │   ├── pdf_source.py        # PdfStatementSource (LLM-structured)
-│   │   └── api_source.py        # ApiStatementSource: automated aggregator pull (no files)
-│   ├── rag/
-│   │   └── store.py             # embed + cosine search (no heavy deps)
-│   ├── monitor/
-│   │   └── leaks.py             # duplicate charges, subscription hikes, summary
-│   ├── crew/                    # Phase 4: CrewAI multi-agent team
-│   │   ├── config/
-│   │   │   ├── agents.yaml      # analyst, risk_critic, notifier
-│   │   │   └── tasks.yaml       # analyze -> review -> notify
-│   │   ├── tools.py            # Phase-1 detectors exposed as agent tools
-│   │   └── finance_crew.py     # @CrewBase crew (sequential)
-│   ├── notify/
-│   │   └── notifier.py          # console + optional Pushover
-│   ├── observability/
-│   │   └── tracing.py           # @trace decorator -> traces.jsonl (cost/latency)
-│   └── eval/
-│       ├── golden_dataset.jsonl # labeled transactions for regression testing
-│       └── run_eval.py          # categorization accuracy + groundedness stub
-└── scripts/
-    ├── run_ingest.py            # parse -> categorize -> build RAG store
-    ├── run_monitor.py           # find leaks -> notify (deterministic)
-    ├── run_import.py            # Phase 2a: real CSV -> redact/normalize -> eval -> monitor
-    └── run_crew.py              # Phase 4: run the CrewAI crew
+│   ├── ingestion/               # parser.py (CSV/PDF -> Transaction[]) + categorizer.py (rules→ML→LLM)
+│   ├── sources/                 # issuer-agnostic ingestion: csv/pdf/api + redact/normalize/mapper
+│   │   └── sophtron_source.py   # live aggregator adapter (HMAC-signed, no files)
+│   ├── rag/                     # store.py (numpy cosine) + chroma_store.py (Chroma vector store)
+│   ├── monitor/leaks.py         # duplicate charges, subscription hikes, summary
+│   ├── chat/                    # Phase 3: agent.py (grounded tool-loop) + app.py (Gradio chat)
+│   ├── crew/                    # Phase 4: finance_crew.py + tools.py + guardrails.py + config/*.yaml
+│   ├── mcp/                     # Phase 6: server.py (FastMCP over stdio) + client.py (agent)
+│   ├── notify/notifier.py       # console + optional Pushover
+│   ├── observability/           # tracing.py (@trace) + cost.py (per-call $ + total spend)
+│   ├── dashboard/app.py         # Gradio observability dashboard (KPIs, trends, tables)
+│   ├── eval/                    # run_eval, run_metrics, metrics, drift_monitor, frontier_bakeoff
+│   ├── finetune/                # Phase 9: dataset, sklearn_model, bakeoff, openai_finetune, qlora_colab
+│   └── feedback/                # Phase 10: store.py, retrain.py, review.py (correction loop)
+└── scripts/                     # thin launchers (NOT shipped in the package)
+    ├── run_ingest.py · run_monitor.py · run_import.py · run_sophtron.py
+    ├── run_chat.py · run_crew.py · run_dashboard.py · run_mcp_agent.py
+    ├── run_bakeoff.py · run_frontier_bakeoff.py · run_finetune_openai.py
+    └── run_drift_check.py · run_feedback.py · make_sample_pdf.py
 ```
 
 ## Quickstart

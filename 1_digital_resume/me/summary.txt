@@ -31,7 +31,9 @@ What I built (highlights):
   analysis layer plus semantic transaction search on a Chroma vector store — answers are
   cited from tools, never hallucinated.
 - A custom MCP (Model Context Protocol) server that exposes Aegis's finance logic as tools,
-  so other agents/hosts can consume it — plus an MCP client agent that uses those tools.
+  packaged as an installable console-script server (aegis-finance-mcp) that any MCP host
+  (Cursor, Claude Desktop) can run locally with one command — plus an MCP client agent that
+  consumes those tools.
 - A production-style evaluation + observability stack: a hand-labeled golden set,
   categorization accuracy, a deterministic "groundedness" score, LLM-as-judge, per-call
   cost/latency/token tracing, and a drift monitor that fails CI on regression.

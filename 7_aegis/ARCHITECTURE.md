@@ -10,10 +10,13 @@ For the product vision and phase roadmap, see `PLAN.md`. For run commands, see `
 
 ## The single most important insight
 
-**Phase 4 didn't replace Phase 1 — it wrapped it.** `aegis/crew/tools.py` is the seam:
-every agent tool is a thin wrapper over a Phase-1 function. So if you understand
-`monitor/leaks.py` and `rag/store.py`, you already understand ~80% of what the agents
-can actually *do*; the crew just adds orchestration, reasoning, and a guardrail on top.
+**Phase 4 didn't replace Phase 1 — it wrapped it, and every interface since routes through
+one shared service layer.** `aegis/analysis.py` is the seam: it exposes `get_transactions()`,
+`spending_summary()`, and `scan_leaks()` over **live data (Sophtron) with a sample fallback**.
+The CrewAI tools (`crew/tools.py`), the Phase-3 chat agent, and the Phase-6 MCP server **all
+call the same `analysis.py` functions** — so the deterministic grounding logic is written once
+and reused across every interface. Understand `monitor/leaks.py`, `rag/chroma_store.py`, and
+`analysis.py` and you understand ~80% of what the agents can actually *do*.
 
 ```mermaid
 flowchart TB
@@ -21,23 +24,30 @@ flowchart TB
         M[models.py] --- CFG[config.py]
     end
     subgraph L2["Layer 2: Phase 1 deterministic core"]
-        P[ingestion/parser] --> C[ingestion/categorizer] --> R[rag/store]
+        SRC["sources/*"] --> C[ingestion/categorizer]
+        P[ingestion/parser] --> C
+        C --> R[rag/chroma_store]
         C --> LK[monitor/leaks] --> N[notify/notifier]
     end
-    subgraph L3["Layer 3: Phase 4 CrewAI team"]
-        T[crew/tools.py<br/>wraps Phase-1 fns] --> FC[crew/finance_crew.py]
-        AY[config/agents.yaml] --> FC
-        TY[config/tasks.yaml] --> FC
-        G[crew/guardrails.py] --> FC
+    subgraph L25["Layer 2.5: shared service layer"]
+        A["analysis.py<br/>get_transactions · spending_summary · scan_leaks"]
+    end
+    subgraph L3["Layer 3: interfaces (all ground via analysis.py)"]
+        T[crew/tools.py + finance_crew.py]
+        CH[chat/agent.py + app.py]
+        MC[mcp/server.py + client.py]
     end
     subgraph L4["Layer 4: Trust layer (cross-cutting)"]
-        TR[observability/tracing.py]
-        EV[eval/run_eval.py]
+        TR[observability/tracing + cost]
+        EV["eval/* + drift_monitor"]
+        FB["feedback/* loop"]
     end
-    L1 --> L2 --> L3
-    LK -. wrapped as tool .-> T
-    R -. wrapped as tool .-> T
-    N -. wrapped as tool .-> T
+    L1 --> L2 --> L25 --> L3
+    LK --> A
+    R --> A
+    A --> T
+    A --> CH
+    A --> MC
 ```
 
 ---
@@ -60,8 +70,9 @@ This is the engine; the crew later just calls into it.
 
 **Ingestion pipeline** — start at `scripts/run_ingest.py`, then follow each call:
 1. `aegis/ingestion/parser.py` — CSV → `Transaction[]` (simplest file; start here)
-2. `aegis/ingestion/categorizer.py` — "rules first, LLM fallback" pattern
-3. `aegis/rag/store.py` — embed + cosine search (its `query()` becomes an agent tool in Phase 4)
+2. `aegis/ingestion/categorizer.py` — "rules first, classical-ML, then LLM fallback" pattern
+3. `aegis/rag/store.py` — embed + cosine search (no heavy deps); `rag/chroma_store.py` is the
+   Chroma-backed version used by the chat + MCP interfaces
 
 **Monitor pipeline** — via `scripts/run_monitor.py`:
 4. `aegis/monitor/leaks.py` — `_duplicate_charges`, `_subscription_hikes`, `summarize`
@@ -69,9 +80,18 @@ This is the engine; the crew later just calls into it.
 
 > Checkpoint: run both scripts, then open `artifacts/rag_store.json` to see the output.
 
-### Layer 3 — Phase 4: the CrewAI team (the new part)
+### Layer 2.5 — the shared service layer (read before any interface)
+`aegis/analysis.py` is the single source of truth every interface calls. It sits on top of the
+Phase-1 core and adds **real-first data sourcing**: `get_transactions(days)` pulls live Sophtron
+data when `SOPHTRON_*` creds exist, else falls back to the bundled sample; `spending_summary()`
+and `scan_leaks()` build on it. `DEFAULT_DAYS` centralizes the analysis window. The crew tools,
+the chat agent, and the MCP server are all thin adapters over these three functions — which is
+why grounding logic never gets duplicated or drifts between interfaces.
+
+### Layer 3 — Phase 4: the CrewAI team (the first agentic interface)
 Read in this order — it mirrors how the crew is assembled:
-1. `aegis/crew/tools.py` — **start here.** The bridge: wraps Phase-1 functions as CrewAI `@tool`s.
+1. `aegis/crew/tools.py` — **start here.** The bridge: exposes `analysis.scan_leaks()` and the
+   Chroma search as CrewAI `@tool`s (so agents ground on the same live data as every other interface).
 2. `aegis/crew/config/agents.yaml` — *who* the agents are (analyst, risk_critic, notifier).
 3. `aegis/crew/config/tasks.yaml` — *what* they do + the `context:` chaining (analyze → review → notify).
 4. `aegis/crew/guardrails.py` — the deterministic savings-total check (guards `notify_user`).
@@ -81,6 +101,24 @@ Read in this order — it mirrors how the crew is assembled:
 > Checkpoint: run `uv run python scripts/run_crew.py` with verbose output — watch each
 > agent pick a tool, the guardrail fire, and the corrected $14.99 total.
 
+### Layer 3.5 — more interfaces over the same service layer (Phases 3 & 6)
+Once you've seen the crew, the other two interfaces are variations on the same idea: an LLM
+that may **only** answer via tools that call `analysis.py`.
+
+**Phase 3 — streaming chat** (`scripts/run_chat.py`):
+1. `aegis/chat/agent.py` — a grounded tool-calling loop. Tools: semantic transaction search
+   (`rag/chroma_store.py`), `spending_summary`, leak scan, account balances — all via `analysis.py`.
+2. `aegis/chat/app.py` — the Gradio chat UI; shows which tools were called, then streams the answer.
+
+**Phase 6 — MCP server + client** (`aegis/mcp/`):
+3. `aegis/mcp/server.py` — a FastMCP (stdio) server exposing `list_accounts`, `spending_summary`,
+   `scan_for_leaks`, `get_transactions` as MCP tools. Its `main()` is the `aegis-finance-mcp`
+   console script, so any MCP host (Cursor, Claude Desktop) can run it locally.
+4. `aegis/mcp/client.py` — spawns the server, discovers tools, runs a grounded tool-loop.
+
+> Checkpoint: `uv run python scripts/run_chat.py` and ask "how much did I spend on restaurants?";
+> then wire `uvx aegis-finance-mcp` into an MCP host and ask "should I pay my statement now?".
+
 ### Layer 4 — The trust layer (cross-cutting)
 Read last; these wrap everything:
 1. `aegis/observability/tracing.py` — the `@trace` decorator seen on Phase-1 functions
@@ -89,7 +127,10 @@ Read last; these wrap everything:
 4. `aegis/eval/metrics.py` — groundedness (deterministic) + LLM-as-judge (faithfulness)
 5. `aegis/eval/run_metrics.py` — full scorecard → `artifacts/eval_history.jsonl`
 6. `aegis/dashboard/app.py` — Gradio dashboard that visualizes all of the above
-7. `aegis/eval/drift_monitor.py` — baseline-vs-latest regression gate (D3)
+7. `aegis/eval/drift_monitor.py` — baseline-vs-latest regression gate (D3); also watches the
+   label-free `other_rate` (share of "Other") as an early data-drift signal for new merchants
+8. `aegis/eval/frontier_bakeoff.py` — scores several models (accuracy/latency/tokens/~cost) to
+   pick the cheapest that clears the bar; per-token prices pulled live from OpenRouter's public list
 
 **Phase 4.5 / 4.6 data flow:**
 ```
@@ -112,7 +153,24 @@ The categorizer is the testbed for **rules → classical ML → LLM → fine-tun
 dataset.build -> data/finetune_{train,val,test}.jsonl
 sklearn_model.train -> artifacts/sklearn_categorizer.joblib
 bakeoff.run -> {classical ML, base LLM, [fine-tuned LLM]} x {accuracy, latency, cost}
-categorizer -> uses AEGIS_FT_MODEL when set, else CHEAP_MODEL, else rules
+categorizer -> rules first; AEGIS_USE_SKLEARN=1 routes the rest through the retrained
+               sklearn model, else the LLM (AEGIS_FT_MODEL when set, else CHEAP_MODEL)
+```
+
+### Layer 5.5 — the feedback loop (Phase 10)
+Closes the "correct → learn → deploy" cycle so the model can be *fixed* by its user.
+1. `aegis/feedback/review.py` — Gradio UI (`scripts/run_feedback.py`) listing recent
+   transactions with the predicted category in an editable column.
+2. `aegis/feedback/store.py` — records corrections to `private/feedback.jsonl` and promotes
+   them into the human-verified golden set (`private/golden_real.jsonl`, deduped by description).
+3. `aegis/feedback/retrain.py` — folds corrections into the classical-ML training data,
+   retrains, and reports a **measured before/after** on the golden set.
+
+```
+review UI -> corrections -> private/feedback.jsonl
+store.promote_to_golden -> private/golden_real.jsonl (grows the eval truth from real usage)
+retrain.run -> synthetic base + corrections -> new sklearn model + before/after accuracy
+AEGIS_USE_SKLEARN=1 -> categorizer uses the retrained model (correct -> retrain -> in production)
 ```
 
 ### Layer 6 — Real-data ingestion (`sources/`)
@@ -172,7 +230,7 @@ statement (CSV or PDF) -> load_source() -> .load()
 ### Agentic path (Phase 4)
 ```
 run_crew -> FinanceCrew.kickoff
-   financial_analyst  --uses--> scan_transactions / query_transactions   (Phase-1 fns as tools)
+   financial_analyst  --uses--> scan_transactions / query_transactions   (analysis.py + Chroma)
         |  (task context)
         v
    risk_critic        --uses--> query_transactions                       (verifies grounding)
@@ -181,7 +239,15 @@ run_crew -> FinanceCrew.kickoff
    notifier           --uses--> send_notification
         |
         v
-   savings_total_guardrail  (recomputes true total from detectors; retries agent if wrong)
+   savings_total_guardrail  (recomputes true total via analysis.scan_leaks; retries agent if wrong)
+```
+
+### Grounded chat / MCP path (Phases 3 & 6)
+```
+chat (run_chat) / MCP host (uvx aegis-finance-mcp)
+   -> LLM tool-loop, tools call analysis.py: get_transactions | spending_summary | scan_leaks
+      + rag/chroma_store semantic search
+   -> model may ONLY answer from tool output (every $ figure traces to a tool call)
 ```
 
 ---

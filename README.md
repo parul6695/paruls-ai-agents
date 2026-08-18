@@ -20,11 +20,9 @@
 
 ## Featured projects
 
-_Add links and one-line descriptions as you ship work — recruiters skim this section first._
-
 | Project | Stack | Description |
 |---------|-------|-------------|
-| _Coming soon_ | — | Your first agent build goes here |
+| **[Aegis](7_aegis/README.md)** — autonomous personal finance analyst & guardian | CrewAI · MCP · Chroma RAG · OpenAI · Gradio · scikit-learn | Ingests real bank/card statements, grounds answers in your own data (RAG), monitors for money leaks, and ships with **evaluation, observability, drift monitoring, and a feedback loop**. Packaged as an installable MCP server (`aegis-finance-mcp`). |
 
 ---
 
@@ -32,12 +30,13 @@ _Add links and one-line descriptions as you ship work — recruiters skim this s
 
 | Directory | Purpose |
 |-----------|---------|
-| `1_foundations/` | Core patterns, notebooks, Gradio prototypes |
+| `1_digital_resume/` | Digital resume / personal site (deployed to a Hugging Face Space) |
 | `2_openai/` | OpenAI Agents SDK — tools, handoffs, guardrails |
 | `3_crew/` | CrewAI multi-agent crews |
 | `4_langgraph/` | Stateful graphs, checkpoints, human-in-the-loop |
 | `5_autogen/` | AutoGen agent teams |
 | `6_mcp/` | Custom MCP servers and tool wiring |
+| `7_aegis/` | **Aegis** — flagship autonomous personal-finance analyst (its own `uv` project; see its [README](7_aegis/README.md)) |
 | `contributions/` | Standalone showcase projects |
 | `me/` | Profile context for personal / career agents |
 
@@ -51,12 +50,12 @@ uv sync
 cp .env.example .env   # add API keys
 ```
 
-Open `1_foundations/getting_started.ipynb` in Cursor, select kernel **`.venv (Python 3.12.x)`**, and run all cells.
-
-Optional (CrewAI):
+Most folders run against the shared root virtualenv. The flagship **Aegis** project
+(`7_aegis/`) is its own isolated `uv` project because it depends on CrewAI — see
+[`7_aegis/README.md`](7_aegis/README.md) for its quickstart:
 
 ```bash
-uv tool install crewai==0.130.0 --python 3.12
+cd 7_aegis && uv sync && uv run python scripts/run_chat.py   # grounded finance chat
 ```
 
 ---
