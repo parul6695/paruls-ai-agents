@@ -4,10 +4,15 @@ Pre-warms the data + vector index (so the first chat question is fast), then ser
 all three interfaces as tabs at http://127.0.0.1:7870. Use this for demos; the
 per-UI launchers (run_chat / run_dashboard / run_feedback) still work standalone.
 
-    cd 7_aegis && uv run python scripts/run_app.py
+    cd 7_aegis && uv run python scripts/run_app.py            # local only
+    cd 7_aegis && uv run python scripts/run_app.py --share    # + public *.gradio.live URL
+
+`--share` (or AEGIS_SHARE=1) creates a temporary public link (~72h) straight from
+this machine — handy for a live demo without deploying anywhere.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -17,10 +22,13 @@ from aegis.app import CSS, THEME, build_app  # noqa: E402
 from aegis.chat.agent import prewarm  # noqa: E402
 
 if __name__ == "__main__":
+    share = "--share" in sys.argv or os.getenv("AEGIS_SHARE") == "1"
     print("Warming up: pulling transactions, categorizing, building the vector index ...")
     try:
         prewarm()
         print("Ready.")
     except Exception as e:  # keep the UI up even if warmup hiccups (e.g. no network)
         print(f"Warmup skipped ({type(e).__name__}: {e}); tools will load on first use.")
-    build_app().launch(server_port=7870, theme=THEME, css=CSS)
+    if share:
+        print("Creating a public share link (temporary, ~72h) ...")
+    build_app().launch(server_port=7870, theme=THEME, css=CSS, share=share)
