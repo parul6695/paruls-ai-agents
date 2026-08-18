@@ -16,10 +16,15 @@ import os
 for _cred in ("SOPHTRON_USER_ID", "SOPHTRON_ACCESS_KEY"):
     os.environ.pop(_cred, None)
 
+# Disable Gradio 6 SSR (the Node proxy in front of Python). On HF Spaces the Node
+# server tears down right after boot ("Stopping Node.js server...") and takes the
+# app down with it. Set via env too, so SSR is off no matter how HF starts the app.
+os.environ["GRADIO_SSR_MODE"] = "False"
+
 from aegis.app import CSS, THEME, build_app  # noqa: E402
 
 demo = build_app()
 
 if __name__ == "__main__":
     # No server_port: let the Space's GRADIO_SERVER_* env decide (0.0.0.0:7860).
-    demo.launch(theme=THEME, css=CSS)
+    demo.launch(theme=THEME, css=CSS, ssr_mode=False)
