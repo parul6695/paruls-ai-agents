@@ -1,0 +1,46 @@
+name: Deploy Aegis to Hugging Face
+
+# Auto-redeploy the Aegis demo Space whenever the app changes. The Space expects its
+# files at the repo root, but here they live under 7_aegis/, so we push just that
+# subtree. The Space runs space_app.py, which forces the bundled SAMPLE data — it never
+# touches live financial credentials — so this deployment is safe to share publicly.
+#
+# One-time setup before the first run:
+#   1. Create a Space:  https://huggingface.co/new-space  (SDK: Gradio, name below)
+#   2. Repo secret HF_TOKEN (a HF write token) under Settings > Secrets > Actions
+#   3. (optional) Space secret OPENAI_API_KEY for LLM-quality answers
+#   4. Update HF_USER / HF_SPACE below if you use a different owner/name
+on:
+  push:
+    branches: [main]
+    paths: ["7_aegis/**"]
+  workflow_dispatch: {}
+
+env:
+  HF_USER: parul6695
+  HF_SPACE: aegis-finance-analyst
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (full history for subtree split)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push 7_aegis subtree to the HF Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::HF_TOKEN secret is not set. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          # Split the subfolder into a standalone commit and force-push it as the Space root.
+          SUBTREE_SHA="$(git subtree split --prefix 7_aegis main)"
+          git push --force \
+            "https://${HF_USER}:${HF_TOKEN}@huggingface.co/spaces/${HF_USER}/${HF_SPACE}" \
+            "${SUBTREE_SHA}:main"

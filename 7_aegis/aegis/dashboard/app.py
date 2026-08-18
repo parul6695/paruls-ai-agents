@@ -146,4 +146,4 @@ def build_dashboard() -> gr.Blocks:
 
 
 if __name__ == "__main__":
-    build_dashboard().launch()
+    build_dashboard().launch(server_port=7862)

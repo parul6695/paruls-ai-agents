@@ -1,16 +1,15 @@
-# Phase 1 uses only deps already present in the repo's pyproject.toml:
-#   openai, python-dotenv
-# Listed here for when 7_aegis is extracted into its own standalone repo.
-openai>=1.68.2
+# Dependencies for the Hugging Face Space (sample-data demo) and any standalone /
+# non-uv run of the unified app (aegis.app). The uv project's source of truth is
+# pyproject.toml; this list mirrors what the UNIFIED APP's import chain needs
+# (chat + dashboard + review) — NOT the CrewAI crew, which the Space doesn't serve.
+# Pins match the locally verified environment.
+
+gradio==6.22.0
+openai>=2.51.0
 python-dotenv>=1.0.1
-
-# Phase 2a (real-data ingestion): PDF statement parsing (Chase)
+pandas>=3.0.0
+numpy>=2.0.0
+scikit-learn>=1.9.0
+joblib>=1.5.0
 pdfplumber>=0.11.0
-
-# Phase 2+ (uncomment as you build):
-# crewai>=1.9.0
-# crewai-tools>=0.30.0
-# chromadb>=0.5.0
-# langfuse>=2.0.0
-# fastapi>=0.115.0
-# uvicorn>=0.30.0
+chromadb>=1.1.0

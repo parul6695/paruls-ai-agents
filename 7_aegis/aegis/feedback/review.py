@@ -18,12 +18,17 @@ from aegis import analysis  # noqa: E402
 from aegis.feedback import retrain, store  # noqa: E402
 from aegis.models import CATEGORIES  # noqa: E402
 
-_COLS = ["date", "description", "predicted", "corrected"]
+_COLS = ["date", "description", "amount", "predicted", "corrected"]
 
 
 def _load_df(days: int = analysis.DEFAULT_DAYS) -> pd.DataFrame:
     txns = analysis.get_transactions(days)
-    rows = [[t.date, t.description, t.category or "Other", t.category or "Other"] for t in txns]
+    # Include amount so genuinely distinct same-day/same-merchant charges (e.g. two
+    # Nordstrom purchases) are visibly different rather than looking like duplicates.
+    rows = [
+        [t.date, t.description, round(t.amount, 2), t.category or "Other", t.category or "Other"]
+        for t in txns
+    ]
     return pd.DataFrame(rows, columns=_COLS)
 
 
@@ -76,4 +81,4 @@ def build_review() -> gr.Blocks:
 
 
 if __name__ == "__main__":
-    build_review().launch()
+    build_review().launch(server_port=7861)

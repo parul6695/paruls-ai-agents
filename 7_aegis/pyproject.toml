@@ -3,9 +3,9 @@
 # ("aegis-finance-mcp") so `uvx aegis-finance-mcp` works in one shot.
 [project]
 name = "aegis-finance-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "Aegis - autonomous personal finance analyst & guardian, exposed as an MCP server"
-readme = "README.md"
+readme = "README_PYPI.md"
 license = { text = "MIT" }
 authors = [{ name = "Parul Gupta", email = "parulmscs@gmail.com" }]
 keywords = ["mcp", "finance", "agents", "llm", "personal-finance"]

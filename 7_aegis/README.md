@@ -1,3 +1,19 @@
+<!-- The YAML block below is Hugging Face Space metadata (used when this folder is
+     deployed as a Space via .github/workflows/deploy-aegis-hf.yml). GitHub renders
+     the human-readable docs below it. -->
+---
+title: Aegis Finance Analyst
+emoji: 🛡️
+colorFrom: indigo
+colorTo: blue
+sdk: gradio
+sdk_version: "6.22.0"
+app_file: space_app.py
+pinned: false
+license: mit
+short_description: Autonomous personal-finance analyst — grounded chat, eval & feedback (sample data)
+---
+
 # Aegis — Autonomous Personal Finance Analyst & Guardian
 
 An agentic system that turns raw bank/credit statements into a proactive financial
@@ -5,12 +21,76 @@ guardian: it ingests transactions, grounds answers in your own data (RAG), monit
 for money leaks, and — critically — ships with **evaluation, observability, and a
 feedback loop** from day one.
 
-This is a portfolio-grade project demonstrating the skills from Ed Donner's
-*LLM Engineering* and *AI Agents* courses: RAG, multi-agent orchestration, tool use
+This project is demonstrating the skills 
+*LLM Engineering* and *AI Agents* : RAG, multi-agent orchestration, tool use
 (MCP), fine-tuning, cost-aware model routing, and production-style eval/observability.
 
 > New to the code? Read **`ARCHITECTURE.md`** — a layered, execution-order guide to
 > understanding the codebase (foundations → Phase 1 core → Phase 4 crew → trust layer).
+
+## Architecture at a glance
+
+**One shared service layer grounds every interface.** Data flows from your statements
+(or the live aggregator) through ingestion into `analysis.py`; the chat, the CrewAI crew,
+and the MCP server are all thin adapters over the *same* three functions — so the grounding
+logic is written once and never drifts between interfaces. A cross-cutting trust layer
+(eval, cost/tracing, drift, feedback) wraps the whole thing.
+
+```mermaid
+flowchart LR
+    subgraph SRC["Data sources (issuer-agnostic)"]
+        CSV[CSV]
+        PDF["PDF (LLM-structured)"]
+        API["Aggregator API<br/>(Sophtron · HMAC)"]
+    end
+    CSV --> ING
+    PDF --> ING
+    API --> ING
+    ING["ingestion<br/>redact → normalize → categorize<br/>(rules → classical-ML → LLM)"] --> A
+    A["analysis.py<br/>get_transactions · spending_summary · scan_leaks"]
+    A --> CH["Chat UI<br/>(Gradio + Chroma RAG)"]
+    A --> CR["CrewAI crew<br/>analyst → critic → notifier<br/>+ deterministic guardrail"]
+    A --> MC["MCP server<br/>aegis-finance-mcp"]
+    MC --> HOST["Any MCP host<br/>(Cursor · Claude Desktop)"]
+    subgraph TRUST["Trust layer (cross-cutting)"]
+        EV["eval<br/>accuracy · groundedness · LLM-judge"]
+        OB["observability<br/>cost · latency · traces"]
+        DR["drift monitor"]
+        FB["feedback loop → retrain"]
+    end
+    A -.-> TRUST
+```
+
+**A grounded request never lets the model invent numbers** — it must answer *through* tools
+that read `analysis.py`, so every dollar figure traces back to real data:
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant UI as Chat / MCP host
+    participant LLM as LLM (tool-calling)
+    participant T as Tools (analysis.py)
+    participant D as Data (live cards / sample)
+    U->>UI: "How much did I spend on restaurants?"
+    UI->>LLM: question + tool schema
+    LLM->>T: spending_summary(days=90)
+    T->>D: get_transactions() → categorize (cached)
+    D-->>T: transactions
+    T-->>LLM: {total, by_category:{Dining: …}}
+    LLM-->>UI: answer citing the tool's numbers
+    UI-->>U: grounded answer + which tools ran
+```
+
+**The feedback loop closes correct → learn → deploy** so the model is fixable by its user:
+
+```mermaid
+flowchart LR
+    R["Review UI<br/>edit wrong category"] --> F["private/feedback.jsonl"]
+    F --> G["promote → golden set<br/>private/golden_real.jsonl"]
+    G --> RT["retrain classical model<br/>(measured before/after)"]
+    RT --> M["new model live<br/>(AEGIS_USE_SKLEARN=1)"]
+    M -.-> R
+```
 
 ## Roadmap
 

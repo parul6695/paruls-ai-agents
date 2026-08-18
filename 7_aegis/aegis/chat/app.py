@@ -40,4 +40,4 @@ def build_chat() -> gr.Blocks:
 
 
 if __name__ == "__main__":
-    build_chat().launch()
+    build_chat().launch(server_port=7860)

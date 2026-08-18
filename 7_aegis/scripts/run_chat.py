@@ -22,4 +22,4 @@ if __name__ == "__main__":
         print("Ready.")
     except Exception as e:  # keep the UI up even if warmup hiccups (e.g. no network)
         print(f"Warmup skipped ({type(e).__name__}: {e}); tools will load on first use.")
-    build_chat().launch()
+    build_chat().launch(server_port=7860)

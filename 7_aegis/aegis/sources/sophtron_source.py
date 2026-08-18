@@ -83,6 +83,34 @@ def _first(d: dict, *keys, default=None):
     return default
 
 
+def _collapse_mirror_pairs(rows: list[dict]) -> list[dict]:
+    """Drop mirror DEBIT/CREDIT postings within one account.
+
+    Some Sophtron accounts post each purchase *twice* — once as DEBIT and once as
+    a matching CREDIT with the same date, description, and amount (both POSTED).
+    Those cancel to $0 and surface as duplicate rows. For each such pair we drop
+    the mirror CREDIT and keep the DEBIT (the real spend). A genuine refund is a
+    CREDIT with no matching same-day/-amount DEBIT, so it is preserved.
+
+    Order is preserved so the caller still sees transactions in API order.
+    """
+    from collections import defaultdict
+
+    debit_budget: dict[tuple, int] = defaultdict(int)
+    for r in rows:
+        if r["_type"] == "DEBIT":
+            debit_budget[(r["date"], r["name"], r["_abs"])] += 1
+
+    out: list[dict] = []
+    for r in rows:
+        key = (r["date"], r["name"], r["_abs"])
+        if r["_type"] != "DEBIT" and debit_budget.get(key, 0) > 0:
+            debit_budget[key] -= 1  # cancel this CREDIT against a mirror DEBIT
+            continue
+        out.append(r)
+    return out
+
+
 def make_sophtron_fetch(client: SophtronClient, account_ids: list[str] | None = None, days: int = 90):
     """Return a fetch() for ApiStatementSource: transactions across the user's accounts."""
     end = datetime.now(UTC).date()
@@ -99,20 +127,29 @@ def make_sophtron_fetch(client: SophtronClient, account_ids: list[str] | None = 
                 aid = _first(acct, "AccountID", "accountID")
                 if not aid or (account_ids and aid not in account_ids):
                     continue
+                acct_rows: list[dict] = []
                 for t in client.get_transactions(aid, start_s, end_s):
-                    amount = float(_first(t, "Amount", default=0) or 0)
+                    amount_abs = abs(float(_first(t, "Amount", default=0) or 0))
                     # Purchases are DEBIT (spend, positive); payments/refunds are
                     # CREDIT — force them negative so they don't count as spend.
                     ttype = str(_first(t, "Type", default="")).upper()
-                    amount = -abs(amount) if ttype == "CREDIT" else abs(amount)
-                    rows.append(
+                    acct_rows.append(
                         {
                             "date": str(_first(t, "TransactionDate", "Date", "PostDate", default=""))[:10],
                             "name": _first(t, "Merchant", "Description", "Memo", default=""),
-                            "amount": amount,
+                            "amount": -amount_abs if ttype == "CREDIT" else amount_abs,
                             "category": _first(t, "Category"),
+                            "_type": ttype,
+                            "_abs": amount_abs,
                         }
                     )
+                # Collapse per-account so identical (date, name, amount) on two
+                # different cards is never wrongly merged.
+                rows.extend(_collapse_mirror_pairs(acct_rows))
+
+        for r in rows:  # strip internal helper fields before returning
+            r.pop("_type", None)
+            r.pop("_abs", None)
         return rows
 
     return fetch
@@ -151,6 +188,9 @@ def list_accounts() -> list[dict]:
                     "account_id": _first(a, "AccountID", "accountID"),
                     "name": _first(a, "AccountName", default="(account)"),
                     "type": _first(a, "AccountType", default=""),
+                    # Stable across re-links of the same physical account (display
+                    # names can change between syncs); used to dedup double-links.
+                    "account_number": _first(a, "AccountNumber", "AccountMask", "Last4"),
                     "balance": _first(a, "Balance"),
                     "available_balance": _first(a, "AvailableBalance"),
                     "due_date": _first(a, "DueDate"),

@@ -29,9 +29,15 @@ def get_accounts() -> list[dict]:
     if has_sophtron():
         from aegis.sources.sophtron_source import list_accounts
 
+        # Dedup by the STABLE account number (a card linked under multiple logins
+        # keeps the same number even if its display name differs between syncs),
+        # falling back to name only when no number is available. Keep the freshest
+        # link. This prevents the same physical card being pulled twice -> the
+        # "every transaction shows up twice" bug.
         seen: dict[str, dict] = {}
         for a in list_accounts():
-            key = f"{a['name']}|{a['type']}"
+            ident = a.get("account_number") or a.get("name")
+            key = f"{ident}|{a.get('type', '')}"
             if key not in seen or str(a.get("last_updated") or "") > str(seen[key].get("last_updated") or ""):
                 seen[key] = a
         _ACCT_CACHE = list(seen.values())
