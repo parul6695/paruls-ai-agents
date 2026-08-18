@@ -8,7 +8,7 @@ sdk_version: "6.22.0"
 app_file: space_app.py
 pinned: false
 license: mit
-short_description: Autonomous personal-finance analyst — grounded chat, eval & feedback (sample data)
+short_description: "Autonomous personal-finance analyst: chat, eval, feedback"
 ---
 
 <!-- The YAML block above MUST stay on line 1 — it is Hugging Face Space metadata,
