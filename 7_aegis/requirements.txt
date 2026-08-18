@@ -2,14 +2,18 @@
 # non-uv run of the unified app (aegis.app). The uv project's source of truth is
 # pyproject.toml; this list mirrors what the UNIFIED APP's import chain needs
 # (chat + dashboard + review) — NOT the CrewAI crew, which the Space doesn't serve.
-# Pins match the locally verified environment.
+#
+# Pins are intentionally LENIENT (lower bounds only) so they resolve across the
+# Space's Python (pinned to 3.12 via README front-matter). Do not hard-pin upper
+# bounds here — e.g. pandas 3.x needs Python >=3.11, so an exact pin can break the
+# Space build on a different interpreter.
 
 gradio==6.22.0
-openai>=2.51.0
+openai>=1.68.2
 python-dotenv>=1.0.1
-pandas>=3.0.0
-numpy>=2.0.0
-scikit-learn>=1.9.0
-joblib>=1.5.0
+pandas>=2.2.0
+numpy>=1.26.0
+scikit-learn>=1.5.0
+joblib>=1.4.0
 pdfplumber>=0.11.0
-chromadb>=1.1.0
+chromadb>=1.0.0
