@@ -48,6 +48,35 @@ audience knows this is real.
 
 ---
 
+## A live URL to share with the audience
+
+**Primary (works anywhere, no hosting): a temporary public link from your machine.**
+Gradio can expose the running app on a `*.gradio.live` URL (~72h) — zero cost, no PRO,
+no deploy:
+
+```bash
+cd 7_aegis && uv run python scripts/run_app.py --share      # prints https://xxxx.gradio.live
+```
+
+- Runs on **your real data locally**, but reachable by anyone with the link.
+- Stop the process to take the link down. Only use `--share` while you want it public.
+- Equivalent: `AEGIS_SHARE=1 uv run python scripts/run_app.py`.
+
+**Permanent (optional): the Hugging Face Space (sample data, safe to be public).**
+Deployed via `.github/workflows/deploy-aegis-hf.yml` from `space_app.py` (which strips
+aggregator creds and forces the bundled sample). Requires a **CPU basic (free)** Space —
+if HF shows a PRO/ZeroGPU wall, that's an account/hardware state, not the code (hardware
+is chosen at Space-creation time before HF reads the repo). Add `OPENAI_API_KEY` as a
+Space secret for LLM answers.
+
+**Installable server (for the MCP beat): live on PyPI.**
+
+```bash
+uvx aegis-finance-mcp        # any machine, pulls from https://pypi.org/project/aegis-finance-mcp/
+```
+
+---
+
 ## The 5-beat demo (show, don't tell)
 
 ### Beat 1 — Grounded chat (the wow) · ~2 min · tab "💸 Ask Aegis"
