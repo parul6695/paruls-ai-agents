@@ -1,6 +1,3 @@
-<!-- The YAML block below is Hugging Face Space metadata (used when this folder is
-     deployed as a Space via .github/workflows/deploy-aegis-hf.yml). GitHub renders
-     the human-readable docs below it. -->
 ---
 title: Aegis Finance Analyst
 emoji: 🛡️
@@ -13,6 +10,10 @@ pinned: false
 license: mit
 short_description: Autonomous personal-finance analyst — grounded chat, eval & feedback (sample data)
 ---
+
+<!-- The YAML block above MUST stay on line 1 — it is Hugging Face Space metadata,
+     and HF only detects the config when `---` is the first line of README.md. The
+     Space is deployed from this folder via .github/workflows/deploy-aegis-hf.yml. -->
 
 # Aegis — Autonomous Personal Finance Analyst & Guardian
 
