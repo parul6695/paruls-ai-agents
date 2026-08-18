@@ -6,6 +6,7 @@ colorTo: blue
 sdk: gradio
 sdk_version: "6.22.0"
 python_version: "3.12"
+suggested_hardware: cpu-basic
 app_file: space_app.py
 pinned: false
 license: mit
