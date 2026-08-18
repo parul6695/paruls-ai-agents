@@ -1,0 +1,53 @@
+# Distribution name (PyPI) is "aegis-finance-mcp" because plain "aegis" is taken.
+# The importable package stays "aegis"; the CLI matches the distribution name
+# ("aegis-finance-mcp") so `uvx aegis-finance-mcp` works in one shot.
+[project]
+name = "aegis-finance-mcp"
+version = "0.1.0"
+description = "Aegis - autonomous personal finance analyst & guardian, exposed as an MCP server"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Parul Gupta", email = "parulmscs@gmail.com" }]
+keywords = ["mcp", "finance", "agents", "llm", "personal-finance"]
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "crewai[tools]==1.14.4",
+    "openai>=1.68.2",
+    "python-dotenv>=1.0.1",
+    "gradio>=5.22.0",
+    "pandas>=2.2.0",
+    "scikit-learn>=1.5.0",
+    "joblib>=1.4.0",
+    "pdfplumber>=0.11.0",
+    "mcp>=1.2.0",
+    "chromadb>=1.0.0",
+]
+
+# Installable console script so others can run the MCP server via `uvx aegis-finance-mcp`.
+# Command name intentionally matches the distribution name for one-shot `uvx`.
+[project.scripts]
+aegis-finance-mcp = "aegis.mcp.server:main"
+
+[project.urls]
+Homepage = "https://github.com/parul6695/paruls-ai-agents"
+Repository = "https://github.com/parul6695/paruls-ai-agents"
+
+# Phase 1 runs with just openai + python-dotenv (present in the repo-root project).
+# Phase 4 adds CrewAI, so 7_aegis becomes its own isolated uv project — mirroring
+# 3_crew/stock_picker — to avoid disturbing the shared root virtualenv.
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# Only ship the library package, not scripts/data/artifacts/private.
+[tool.hatch.build.targets.wheel]
+packages = ["aegis"]
+
+# Lock the sdist to an explicit allowlist so no data/secrets can ever ship.
+# (README/LICENSE/pyproject are added automatically by the backend.)
+[tool.hatch.build.targets.sdist]
+only-include = ["aegis"]
+
+[tool.uv]
+package = true

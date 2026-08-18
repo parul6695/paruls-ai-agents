@@ -1,0 +1,8 @@
+artifacts/
+.env
+__pycache__/
+*.pyc
+
+# Real financial statements live here and must never be committed.
+private/*
+!private/README.md

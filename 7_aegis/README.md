@@ -1,0 +1,410 @@
+# Aegis — Autonomous Personal Finance Analyst & Guardian
+
+An agentic system that turns raw bank/credit statements into a proactive financial
+guardian: it ingests transactions, grounds answers in your own data (RAG), monitors
+for money leaks, and — critically — ships with **evaluation, observability, and a
+feedback loop** from day one.
+
+This is a portfolio-grade project demonstrating the skills from Ed Donner's
+*LLM Engineering* and *AI Agents* courses: RAG, multi-agent orchestration, tool use
+(MCP), fine-tuning, cost-aware model routing, and production-style eval/observability.
+
+> New to the code? Read **`ARCHITECTURE.md`** — a layered, execution-order guide to
+> understanding the codebase (foundations → Phase 1 core → Phase 4 crew → trust layer).
+
+## Roadmap
+
+| Phase | Scope | Status |
+|-------|-------|--------|
+| **1** | Ingestion + RAG + rule/LLM leak monitor + 1 notification + stubbed eval + tracing | ✅ done |
+| **4** | CrewAI multi-agent crew (analyst → critic → notifier) over the Phase-1 tools | ✅ done |
+| **4.5** | Trust layer: metrics engine (groundedness, LLM-judge, cost/latency) + Gradio dashboard | ✅ done |
+| **4.6** | Drift monitor: baseline-vs-latest regression gate + scheduled alert job | ✅ done |
+| **9** | Fine-tuning: dataset + classical-ML bake-off + OpenAI FT (deprecated) + QLoRA (Colab) | ✅ done |
+| **2a** | Real-data ingestion (`sources/`): issuer-agnostic CSV + PDF, PII redaction, merchant normalization, LLM header-mapping, LLM PDF-structuring, auto sign-detection, statement-labels-as-eval, automated aggregator-API pull | ✅ done |
+| 2b | Multi-modal receipts (vision) + Whisper audio + web enrichment ingestion | ⬜ |
+| 3 | Full eval harness (LLM-as-judge, groundedness) wired into CI | ⬜ |
+| 4 | Langfuse / Phoenix observability dashboard | ⬜ |
+| 5 | Feedback UI → golden set → fine-tuned categorizer (open beats frontier story) | ⬜ |
+
+## Phase 1 layout
+
+```
+7_aegis/
+├── README.md
+├── requirements.txt
+├── .env.example
+├── data/
+│   ├── sample_statement.csv     # fake transactions to run against
+│   ├── sample_card_statement.csv # synthetic card CSV (headers + Category col)
+│   └── sample_card_statement.pdf # synthetic card PDF statement
+├── private/                     # git-ignored: drop your REAL statements here
+├── aegis/
+│   ├── config.py                # env + model config (cheap vs frontier routing)
+│   ├── models.py                # Pydantic domain models
+│   ├── ingestion/
+│   │   ├── parser.py            # CSV/PDF -> Transaction[]
+│   │   └── categorizer.py       # rule-based + LLM fallback categorization
+│   ├── sources/                 # Phase 2a: real card/bank ingestion (issuer-agnostic)
+│   │   ├── __init__.py          # load_source() factory: picks CSV vs PDF by extension
+│   │   ├── base.py              # TransactionSource protocol
+│   │   ├── redact.py            # strip card/account numbers before storage/LLM
+│   │   ├── normalize.py         # clean noisy merchant descriptors
+│   │   ├── csv_mapper.py        # map headers -> schema (aliases, LLM fallback)
+│   │   ├── csv_source.py        # CsvStatementSource (auto sign-detection)
+│   │   ├── pdf_source.py        # PdfStatementSource (LLM-structured)
+│   │   └── api_source.py        # ApiStatementSource: automated aggregator pull (no files)
+│   ├── rag/
+│   │   └── store.py             # embed + cosine search (no heavy deps)
+│   ├── monitor/
+│   │   └── leaks.py             # duplicate charges, subscription hikes, summary
+│   ├── crew/                    # Phase 4: CrewAI multi-agent team
+│   │   ├── config/
+│   │   │   ├── agents.yaml      # analyst, risk_critic, notifier
+│   │   │   └── tasks.yaml       # analyze -> review -> notify
+│   │   ├── tools.py            # Phase-1 detectors exposed as agent tools
+│   │   └── finance_crew.py     # @CrewBase crew (sequential)
+│   ├── notify/
+│   │   └── notifier.py          # console + optional Pushover
+│   ├── observability/
+│   │   └── tracing.py           # @trace decorator -> traces.jsonl (cost/latency)
+│   └── eval/
+│       ├── golden_dataset.jsonl # labeled transactions for regression testing
+│       └── run_eval.py          # categorization accuracy + groundedness stub
+└── scripts/
+    ├── run_ingest.py            # parse -> categorize -> build RAG store
+    ├── run_monitor.py           # find leaks -> notify (deterministic)
+    ├── run_import.py            # Phase 2a: real CSV -> redact/normalize -> eval -> monitor
+    └── run_crew.py              # Phase 4: run the CrewAI crew
+```
+
+## Quickstart
+
+As of Phase 4, `7_aegis` is its own `uv` project (it depends on CrewAI), so run
+commands from **inside** `7_aegis`:
+
+```bash
+cd 7_aegis
+cp .env.example .env    # or reuse the repo-level .env
+uv sync                 # installs openai + crewai into 7_aegis/.venv
+
+# 1. Ingest the sample statement (parse, categorize, build RAG store)
+uv run python scripts/run_ingest.py
+
+# 2. Run the deterministic monitor (find leaks, send one notification)
+uv run python scripts/run_monitor.py
+
+# 3. Run the eval harness (categorization accuracy vs golden set)
+uv run python aegis/eval/run_eval.py
+
+# 4. Run the CrewAI multi-agent crew (analyst -> critic -> notifier)
+uv run python scripts/run_crew.py
+
+# 5. Run the full metrics scorecard (accuracy + groundedness + LLM-judge + cost)
+uv run python aegis/eval/run_metrics.py
+
+# 6. Launch the observability dashboard (http://127.0.0.1:7860)
+uv run python scripts/run_dashboard.py
+
+# 7. Drift check (compare latest run to a rolling baseline; exits 1 on regression)
+uv run python aegis/eval/drift_monitor.py
+
+# 7b. Scheduled drift job: measure -> compare -> alert on regression
+uv run python scripts/run_drift_check.py
+
+# 8. Phase 9 — build the fine-tuning dataset (train/val/test)
+uv run python aegis/finetune/dataset.py
+
+# 8b. Train the classical-ML categorizer (no GPU/API; runs locally)
+uv run python aegis/finetune/sklearn_model.py
+
+# 8c. Bake-off: classical ML vs base LLM (+ fine-tuned LLM if available)
+uv run python scripts/run_bakeoff.py
+
+# 8d. OpenAI fine-tune (note: self-serve FT is deprecated for many orgs)
+uv run python scripts/run_finetune_openai.py
+# 8e. QLoRA open-model fine-tune -> run aegis/finetune/qlora_colab.py in Colab (needs GPU)
+
+# 9. Phase 2a — import a real card/bank statement (CSV or PDF; auto-detected, issuer-agnostic)
+uv run python scripts/run_import.py                            # bundled sample CSV
+uv run python scripts/run_import.py data/sample_card_statement.pdf   # bundled sample PDF
+uv run python scripts/run_import.py private/statement.csv     # your real CSV export
+uv run python scripts/run_import.py private/statement.pdf     # your real PDF export
+```
+
+Everything runs offline with rule-based fallbacks if `OPENAI_API_KEY` is not set,
+so you can see the flow before spending a cent.
+
+### Using your own data — any issuer, CSV or PDF (Phase 2a)
+
+`sources/` turns Aegis from a demo into something useful on **your** money. It's
+**issuer-agnostic** — no card/bank names appear anywhere in the code. The format is
+auto-detected by file extension (`load_source()`), and per-file quirks (column names,
+sign convention) are resolved automatically. Export a statement from any institution,
+save it into `private/` (git-ignored — real data never leaves your machine or gets
+committed), then:
+
+```bash
+uv run python scripts/run_import.py private/statement.csv
+uv run python scripts/run_import.py private/statement.pdf
+```
+
+Every row flows through **redact** (card/account numbers → `****1234`, applied *before* any
+LLM call) → **normalize** (drop `SQ *`, store #, city/state, phone) → **categorize**.
+
+How each format is parsed, and why it maps to course skills:
+
+- **CSV** → `csv_mapper.py` maps arbitrary headers to our schema via an alias table first,
+  and only calls an LLM for the leftovers ("rules when they work, LLM for the long tail").
+  The sign convention (purchases positive vs negative) is **auto-detected** so spending is
+  always positive. If the file ships its own category column, the importer scores our
+  categorizer against those labels for free — a real-world eval set (**7/7 = 100%** on the sample).
+- **PDF** → `pdf_source.py` extracts text with `pdfplumber`, redacts it, then an LLM turns the
+  messy statement into structured `Transaction` JSON (the "meeting-minutes-from-audio"
+  pattern applied to statements). Offline, a regex fallback parses common line formats.
+
+> To regenerate the synthetic sample PDF:
+> `uv run --with reportlab python scripts/make_sample_pdf.py`
+
+### Removing the manual download/upload step (automated pull)
+
+Downloading statements by hand doesn't scale and leaves PII files on disk. The fix is an
+**aggregator / open-banking API** (Plaid, Teller, MX, Finicity, etc.): you link an account
+once via a hosted OAuth flow, and the provider streams **already-structured,
+already-categorized** transactions — no CSV/PDF, no parsing, no files.
+
+`aegis/sources/api_source.py` implements this as `ApiStatementSource` — deliberately
+**provider-agnostic**: inject a `fetch()` that returns the provider's transaction dicts plus a
+`field_map`, and it yields Aegis `Transaction`s through the same redact + normalize pipeline.
+It runs today with zero credentials via `demo_fetch`:
+
+```python
+from aegis.sources import ApiStatementSource
+from aegis.sources.api_source import demo_fetch
+
+txns = ApiStatementSource(demo_fetch).load()   # swap demo_fetch for a real provider fetch()
+```
+
+Why the API path is *safer* than files:
+
+| | Manual CSV/PDF | Aggregator API pull |
+|---|---|---|
+| Data at rest | statement files on disk (leak/commit risk) | none — API → memory → redaction |
+| Credential | you handle the file | revocable, read-only OAuth token (never the bank password) |
+| Freshness | manual, monthly | on-demand / scheduled sync |
+| Categories | sometimes | usually included (LLM categorization becomes fallback/enrichment) |
+| Effort | recurring human step | one-time link, then automatic |
+
+Wiring a specific provider is a thin adapter: implement a `fetch()` that calls the provider's
+"sync transactions" endpoint (e.g. Plaid `/transactions/sync`) and pass it to
+`ApiStatementSource`. Everything downstream — categorize, monitor, crew, dashboard — is unchanged.
+
+### Live provider: Sophtron (implemented)
+
+`aegis/sources/sophtron_source.py` is a real adapter for the [Sophtron](https://sophtron.com)
+aggregator. It signs requests with HMAC-SHA256 (their scheme), walks
+**User → linked institution → account → transactions**, and yields Aegis `Transaction`s via
+`ApiStatementSource` (same redact + normalize path). Credit-card purchases (`Type=DEBIT`) are
+kept as positive spend; payments/refunds (`Type=CREDIT`) are forced negative so they never count
+as spend or trip the leak detectors.
+
+```bash
+# .env: SOPHTRON_USER_ID=... , SOPHTRON_ACCESS_KEY=...  (link cards via Sophtron's widget)
+uv run python scripts/run_sophtron.py            # credit cards, last 90 days
+uv run python scripts/run_sophtron.py --days 60 --all   # every linked account
+```
+
+The script pulls live transactions (no files), reports a **PII check** (should be 0),
+scores the categorizer **against Sophtron's own category labels** (free ground-truth eval),
+runs the leak scan, and prints a per-card **balance / due-date / spend** "before you pay" summary.
+Duplicate institution links of the same card are deduped so transactions aren't double-counted.
+
+## MCP layer — agents calling Aegis tools (Phase 6)
+
+Aegis ships an **MCP server** (`aegis/mcp/server.py`, FastMCP over stdio) that exposes its live
+data + deterministic detectors as tools — `list_accounts`, `spending_summary`, `scan_for_leaks`,
+`get_transactions` — pulling real Sophtron data (or the bundled sample when no creds). An **MCP
+client agent** (`aegis/mcp/client.py`) spawns the server, discovers the tools, and runs a
+grounded tool-calling loop so the model answers only from tool output:
+
+```bash
+uv run python -m aegis.mcp.server                                       # run the server standalone (stdio)
+uv run python scripts/run_mcp_agent.py "Should I pay my statement now?" # agent uses the MCP tools
+```
+
+Example: for "should I pay now?" the agent autonomously calls `list_accounts` (balances +
+days-until-due), `scan_for_leaks` (disputes to resolve first), and `spending_summary`, then
+recommends what to pay and what to dispute — every figure traceable to a tool call. Credit-card
+balance semantics are encoded in the tool (a negative balance is a *credit*, `amount_owed` never
+drops below 0), so the agent won't misread an overpaid card as "overdue".
+
+### Use Aegis in Cursor / Claude Desktop
+
+The server ships as a console script (`aegis-finance-mcp`), so any MCP host can run it locally over stdio.
+Add this to your host's MCP config (Cursor: `.cursor/mcp.json`; Claude Desktop: its config file),
+supplying **your own** credentials — the server runs on your machine and your data never leaves it:
+
+```json
+{
+  "mcpServers": {
+    "aegis-finance": {
+      "command": "uvx",
+      "args": ["aegis-finance-mcp"],
+      "env": {
+        "OPENAI_API_KEY": "sk-...",
+        "SOPHTRON_USER_ID": "...",
+        "SOPHTRON_ACCESS_KEY": "..."
+      }
+    }
+  }
+}
+```
+
+With no `SOPHTRON_*` keys it runs on the bundled sample, so anyone can try it safely. Because it's
+local stdio and each user brings their own keys, Aegis never holds anyone else's credentials — the
+right trust model for a finance tool. (During development, point `command`/`args` at
+`uv run python -m aegis.mcp.server` instead of `uvx`.)
+
+## Chat — ask anything about your money (Phase 3)
+
+A streaming Gradio chat grounded in your real transactions. The model answers **only** via tools:
+semantic transaction search (**Chroma** vector store, `aegis/rag/chroma_store.py`), a complete
+by-category **spending summary**, the **leak detectors**, and **account balances/due dates** —
+all from the shared `aegis/analysis.py` service layer (the same code the MCP server uses).
+
+```bash
+uv run python scripts/run_chat.py     # Gradio chat @ http://127.0.0.1:7860
+```
+
+It shows which tools it called (transparency), then streams a grounded answer. Examples on real
+data: *"How much did I spend on restaurants?"* → Dining **$399.29** (full category total, not a
+sample); *"Any duplicate charges?"* → surfaces the $2 duplicate; *"coffee"* semantically matches
+`CAFFE VITA` / `IWANA COFFE` / `TRULE YOURS CAFE` with no keyword overlap. Every figure is
+traceable to a tool call — the model is instructed never to invent numbers.
+
+## Frontier model bake-off (cost vs accuracy)
+
+`aegis/eval/frontier_bakeoff.py` scores several models on the categorizer task against the golden
+set — **accuracy, latency, tokens, and ~cost** — so you can *pick the best model for the job*. It
+uses your `OPENAI_API_KEY` and the OpenAI models listed in `MODELS` at the top of the file (add
+any model your key can access, or set `AEGIS_FRONTIER_MODELS="gpt-4o-mini,gpt-4o"`). Per-token
+prices are pulled live from OpenRouter's **public** price list (no key needed), with a small
+built-in fallback table if it's unreachable.
+
+```bash
+uv run python scripts/run_frontier_bakeoff.py                       # committed golden set
+uv run python scripts/run_frontier_bakeoff.py private/golden_real.jsonl
+```
+
+On the committed set, `gpt-4o-mini` matched `gpt-4o` at **100%** for **~16x less cost**
+($0.00013 vs $0.00214) — a concrete "cheapest model that clears the accuracy bar" decision.
+
+## Metrics reference (observability dashboard)
+
+The dashboard (`aegis/dashboard/app.py`) reads three artifacts —
+`eval_history.jsonl` (one row per `run_metrics`), `llm_calls.jsonl` (one row per
+LLM/embedding call), and `traces.jsonl` (one span per `@trace` function) — and
+surfaces the following. Each answers a specific "how do you measure success?"
+question.
+
+### KPI tiles
+
+| Metric | Why it matters | How it's calculated | Source |
+|---|---|---|---|
+| **Categorization accuracy** | Core model-quality signal; the CI regression gate. | `correct / total` predictions vs the labeled golden set. | `eval/run_eval.py`, `eval/run_metrics._accuracy` |
+| **Groundedness** | Trust: proves every number traces to real data; catches invented/derived figures. **Deterministic**, so it never lies. | Fraction of `$` amounts in the summary that match a finding's `monthly_impact`, an evidence amount, or the total. | `eval/metrics.groundedness_score` |
+| **LLM-judge (faithfulness)** | Catches subtle quality/faithfulness issues a rule can't. Note: the judge is itself an LLM and can be wrong — use alongside groundedness, not instead of it. | Frontier model rates the summary 1–5 vs the ground-truth facts. | `eval/metrics.llm_judge_summary` |
+| **Savings found** | Business impact / user value. | Sum of `monthly_impact` across all findings. | `monitor/leaks.find_leaks` |
+| **Cost / run** | Unit economics of one end-to-end run. | Sum of `cost_usd` for the LLM calls made during that run (snapshot delta). | `observability/cost`, `eval/run_metrics` |
+| **Total spend to date** | Cumulative budget monitoring. | Sum of `cost_usd` across all logged calls. | `observability/cost.total_spend` |
+| **Latency** | UX + a drift signal (rising latency = degradation). | Wall-clock ms of the metrics run. | `eval/run_metrics` |
+| **ROI (savings ÷ cost)** | The single number a non-technical stakeholder cares about. | `savings_found / cost_per_run`. | `dashboard/app.kpi_markdown` |
+
+### Per-call cost (`cost_usd`)
+`cost_usd = (prompt_tokens × input_rate + completion_tokens × output_rate) / 1e6`,
+using the per-model rates in `PRICING` (`observability/cost.py`). Cheap model
+(`gpt-4o-mini`) for categorization, frontier (`gpt-4o`) for summaries/judging.
+
+### Trend charts
+- **Quality over time** — accuracy & groundedness per run (0–1). A downward slope
+  is drift; this is the substrate for the D3 drift monitor.
+- **Cost per run** — spots creeping token/cost growth over time.
+
+### Tables
+- **Recent LLM calls** — per-call model, tokens, and cost (audit trail for ROI).
+- **Recent traces** — per-function name, ok/error, and latency (debugging + SLAs).
+
+### Drift monitor (`aegis/eval/drift_monitor.py`)
+Compares the latest run to a rolling **baseline** (mean of the prior
+`BASELINE_WINDOW=5` runs), so it catches both single-run cliffs and slow creep.
+Hard breaches (`fail`) exit non-zero to gate a scheduled/CI job; `warn` is
+informational. Default thresholds:
+
+| Check | Rule | Severity |
+|---|---|---|
+| accuracy | may drop at most 5 pts vs baseline | fail |
+| groundedness | must stay ≥ 95% | fail |
+| judge_score | must stay ≥ 4/5 | fail |
+| cost/run | may rise at most +50% vs baseline | fail |
+| latency | may rise at most +100% vs baseline | warn |
+
+Run `scripts/run_drift_check.py` as the scheduled job: it measures, compares, and
+sends a notification on any hard regression.
+
+## Phase 9 — model spectrum & fine-tuning bake-off
+
+Aegis's categorizer is the testbed for the **rules → classical ML → LLM →
+fine-tuned LLM** spectrum. All paths train on the same dataset
+(`aegis/finetune/dataset.py`) and are scored on the same held-out test set.
+
+| Path | Trains here? | Notes |
+|---|---|---|
+| Rules | n/a | `categorizer._RULES` — deterministic, free, but brittle to new merchants |
+| **Classical ML** (TF-IDF + LogReg) | ✅ yes | `finetune/sklearn_model.py` — no GPU/API, $0, sub-ms |
+| Base LLM (`gpt-4o-mini`) | n/a (zero-shot) | strong generalization to unseen merchants |
+| OpenAI fine-tune | ⚠️ deprecated | `finetune/openai_finetune.py` — self-serve FT wound down for many orgs |
+| QLoRA open model | GPU/Colab | `finetune/qlora_colab.py` — you own the weights |
+
+**Example bake-off (held-out set):**
+
+| model | accuracy | latency | cost |
+|---|---|---|---|
+| classical ML (TF-IDF+LR) | 100% | ~12 ms | $0 |
+| base LLM (gpt-4o-mini) | 94% | ~550 ms | ~$0.0006 |
+
+> Honest caveat (and a great interview nuance): the classical model scores so high
+> partly because test merchants overlap with training merchants (new noise, same
+> names). It wins on *seen* merchants; the LLM generalizes zero-shot to *unseen*
+> ones. The real lesson: **for a narrow, high-volume task, don't default to an LLM —
+> a classical model can be more accurate, ~40x faster, and free.** That is the
+> "rules vs classical ML vs LLM vs fine-tuning" decision, backed by real numbers.
+
+## Phase 10 — the feedback loop (correct → golden set → retrain)
+
+A model is only trustworthy if it can be *corrected*. Aegis closes the loop:
+
+1. **Capture** — `scripts/run_feedback.py` opens a review UI (`http://127.0.0.1:7861`)
+   listing recent transactions with the predicted category in an editable **corrected**
+   column. Fix the wrong ones and **Save** — each correction is appended to
+   `private/feedback.jsonl` (git-ignored; it's your real data).
+2. **Promote** — corrections are folded into the human-verified golden set
+   (`private/golden_real.jsonl`, deduped by description), so the eval truth grows from
+   real usage instead of staying static.
+3. **Retrain** — `aegis/feedback/retrain.py` rebuilds the classical-ML categorizer's
+   training data (synthetic base + your corrections), retrains, and reports a **measured
+   before/after** on the golden set:
+
+```text
+Retrained classical-ML categorizer.
+- Corrections folded in: 8
+- Training examples: 450 -> 458
+- Accuracy on golden set: 54% -> 75% (+21%)
+```
+
+4. **Deploy** — set `AEGIS_USE_SKLEARN=1` and the categorizer routes its non-rule path
+   through the retrained model, so the next import uses what it just learned. Correct →
+   retrain → used in production, all from one loop.
+
+> **Interview value:** answers *"how did you handle drift/degradation, and how did you get
+> people to trust the model?"* — with a concrete, measurable learning loop where user
+> feedback demonstrably moves the accuracy number, not a hand-wave.

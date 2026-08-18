@@ -35,3 +35,6 @@ memory.db*
 
 # Crew / agent output (add project-specific paths as you go)
 **/output/
+
+# Cursor MCP config (contains API credentials — never commit)
+.cursor/mcp.json
