@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.1 — model refresh
+
+**Changed (defaults, chosen by measurement; see ARCHITECTURE.md "How the defaults were chosen")**
+- `AEGIS_CHEAP_MODEL`: `gpt-4o-mini` → **`gpt-6-luna`** (99% vs 93% on the categorization
+  bake-off, all JSON paths verified).
+- `AEGIS_SMART_MODEL`: `gpt-4o` → **`gpt-6.1-terra`** (passes the grounded tool-calling
+  check; cheaper than `gpt-4o`).
+- `AEGIS_JUDGE_MODEL`: now **`gpt-6.2-sol`** by default, a different model from SMART, so evals no
+  longer grade their own model.
+- `AEGIS_CREW_MODEL`: pinned to `openai/gpt-4o-mini` (CrewAI can't disable reasoning, which
+  GPT-6 tool calls require).
+- Prices added for the GPT-6 tiers.
+
+**New**
+- `aegis/llm.py` handles a second incompatibility: models that reject tool calls while
+  reasoning is on get `reasoning_effort="none"` for tool turns only. Models that need the
+  Responses API raise `ModelNeedsResponsesAPI` with a clear message.
+- Bake-off: routes through the gateway when `AEGIS_GATEWAY_API_KEY` is set (one key, any
+  provider), accepts either golden-set format, runs in parallel, saves
+  `artifacts/frontier_bakeoff.json`.
+
+**Fixed**
+- A blank `AEGIS_*_MODEL=` in `.env` produced an empty model name; blank now means "default".
+
 ## 0.2.0 — local-first release
 
 **New**
