@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 
+from aegis.llm import chat_completion
 from aegis.observability.cost import log_llm_call
 
 # our_field -> candidate source headers (lowercased, matched by substring)
@@ -71,7 +72,7 @@ def _llm_map(client, headers: list[str], sample_rows: list[dict]) -> dict[str, s
     from aegis.config import CHEAP_MODEL
 
     preview = json.dumps(sample_rows[:3], default=str)
-    resp = client.chat.completions.create(
+    resp = chat_completion(client, 
         model=CHEAP_MODEL,
         temperature=0,
         response_format={"type": "json_object"},

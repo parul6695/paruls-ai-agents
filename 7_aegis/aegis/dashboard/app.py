@@ -19,7 +19,13 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from aegis.config import ARTIFACTS_DIR  # noqa: E402
-from aegis.observability.cost import read_llm_calls, total_spend  # noqa: E402
+from aegis.observability.cost import read_llm_calls, total_spend, unpriced_calls  # noqa: E402
+
+
+def _unpriced_note() -> str:
+    n = unpriced_calls()
+    return f" (+{n} unpriced calls: set AEGIS_MODEL_PRICES)" if n else ""
+
 
 HISTORY_FILE = ARTIFACTS_DIR / "eval_history.jsonl"
 TRACES_FILE = ARTIFACTS_DIR / "traces.jsonl"
@@ -63,7 +69,7 @@ def kpi_markdown() -> str:
         "| Metric | Latest | | Metric | Latest |\n"
         "|---|---|---|---|---|\n"
         f"| Categorization accuracy | **{pct(acc)}** | | Cost / run | **${run_cost:.4f}** |\n"
-        f"| Groundedness | **{pct(ground)}** | | Total spend to date | **${total_spend():.4f}** |\n"
+        f"| Groundedness | **{pct(ground)}** | | Total spend to date | **${total_spend():.4f}**{_unpriced_note()} |\n"
         f"| LLM-judge (faithfulness) | **{judge}/5** | | Latency | **{latency:.0f} ms** |\n"
         f"| Savings found | **${savings:.2f}/mo** | | ROI (savings ÷ cost) | **{roi_str}** |\n"
         f"\n_Based on {len(hist)} eval run(s); {len(calls)} LLM call(s) logged._"

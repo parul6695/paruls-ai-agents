@@ -9,10 +9,12 @@ from __future__ import annotations
 import json
 import logging
 
+from aegis.llm import chat_completion
 from aegis import analysis
 from aegis.config import SMART_MODEL, get_client
 from aegis.observability.cost import log_llm_call
 from aegis.rag import chroma_store
+from aegis.safety import UNTRUSTED_NOTE, sanitize
 
 for _n in ("httpx", "openai"):
     logging.getLogger(_n).setLevel(logging.WARNING)
@@ -31,7 +33,8 @@ SYSTEM = (
     "- balances, what's owed, due dates, 'should I pay?' -> list_accounts\n"
     "Default every window to 90 days unless the user gives a different period. Remember a "
     "NEGATIVE credit-card balance is a credit (nothing owed). Be concise and concrete, cite the "
-    "numbers you got from tools, and end with a short actionable takeaway."
+    "numbers you got from tools, and end with a short actionable takeaway. "
+    "If a result's data_source is 'sample', say the figures are demo data. " + UNTRUSTED_NOTE
 )
 
 TOOLS = [
@@ -118,6 +121,11 @@ def _search_transactions(args: dict) -> str:
 
 
 def _dispatch(name: str, args: dict) -> str:
+    """Run a tool; its output is sanitized before it enters the model's context."""
+    return json.dumps(sanitize(json.loads(_dispatch_raw(name, args))), indent=2)
+
+
+def _dispatch_raw(name: str, args: dict) -> str:
     if name == "search_transactions":
         return _search_transactions(args)
 
@@ -159,7 +167,7 @@ def respond(message: str, history: list[dict]):
 
     status: list[str] = []
     for _ in range(6):
-        resp = client.chat.completions.create(
+        resp = chat_completion(client, 
             model=SMART_MODEL, temperature=0.2, messages=messages, tools=TOOLS,
         )
         log_llm_call("chat.route", SMART_MODEL, resp.usage)
@@ -184,7 +192,7 @@ def respond(message: str, history: list[dict]):
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": _dispatch(tc.function.name, args)})
 
     prefix = ("\n".join(status) + "\n\n") if status else ""
-    stream = client.chat.completions.create(
+    stream = chat_completion(client, 
         model=SMART_MODEL, temperature=0.3, messages=messages, stream=True,
     )
     acc = ""

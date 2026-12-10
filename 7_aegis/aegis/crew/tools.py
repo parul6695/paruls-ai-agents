@@ -15,6 +15,7 @@ from aegis import analysis
 from aegis.monitor.leaks import find_leaks
 from aegis.notify.notifier import notify
 from aegis.rag import chroma_store
+from aegis.safety import sanitize
 
 
 def _ensure_index() -> None:
@@ -29,7 +30,7 @@ def scan_transactions() -> str:
     the leak detectors. Returns a JSON list of findings (duplicate charges, subscription
     price hikes), each with title, detail, monthly_impact, and evidence transactions."""
     findings = find_leaks(analysis.get_transactions(90))
-    return json.dumps([f.model_dump() for f in findings], indent=2)
+    return json.dumps(sanitize([f.model_dump() for f in findings]), indent=2)
 
 
 @tool("Query the user's transaction history")
@@ -38,7 +39,7 @@ def query_transactions(question: str) -> str:
     ground a claim before reporting it. Returns the top matching transactions."""
     _ensure_index()
     hits = chroma_store.query(question, k=5)
-    return json.dumps([h["meta"] for h in hits], indent=2)
+    return json.dumps(sanitize([h["meta"] for h in hits]), indent=2)
 
 
 @tool("Send a notification to the user")

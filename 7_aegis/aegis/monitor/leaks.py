@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from aegis.llm import chat_completion
 from aegis.config import SMART_MODEL, get_client
 from aegis.models import Finding, Transaction
 from aegis.observability.cost import log_llm_call
@@ -87,7 +88,7 @@ def summarize(findings: list[Finding]) -> str:
 # consistent text and avoid irrelevant responses. By contrast, a high temperature 
 # is preferable for creative outputs or creative tasks such as creative writing or 
 # concept brainstorming.
-    resp = client.chat.completions.create(
+    resp = chat_completion(client, 
         model=SMART_MODEL,
         temperature=0.3,
         messages=[

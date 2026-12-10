@@ -17,6 +17,7 @@ import json
 import re
 from pathlib import Path
 
+from aegis.llm import chat_completion
 from aegis.config import CHEAP_MODEL, get_client
 from aegis.models import Transaction
 from aegis.observability.cost import log_llm_call
@@ -53,7 +54,7 @@ def _parse_amount(raw: str) -> float:
 
 
 def _rows_via_llm(client, text: str) -> list[dict]:
-    resp = client.chat.completions.create(
+    resp = chat_completion(client, 
         model=CHEAP_MODEL,
         temperature=0,
         response_format={"type": "json_object"},

@@ -8,6 +8,161 @@ For the product vision and phase roadmap, see `PLAN.md`. For run commands, see `
 
 ---
 
+## Current state (v0.2.0, updated 2026-12-09)
+
+**Read this section first.** It is the single snapshot of what Aegis does today, how it fits
+together, which models it uses, and what's next. The reading guide further down explains the
+code layer by layer.
+
+### What Aegis is
+
+A **local-first personal-finance analyst for the AI assistant you already use.** It ships as
+an MCP server (`aegis-finance-mcp` on PyPI) plus an Agent Skill. It reads your bank and card
+statements on your own machine, categorizes transactions, finds money leaks (duplicate
+charges, subscription price increases), summarizes spending, and reports balances and due
+dates. Assistants answer **only through its tools**, so every number traces back to a real
+transaction.
+
+### What it does in v0.2
+
+| Capability | How | Where |
+|---|---|---|
+| **Ingest your data locally** | CSV/PDF statements dropped in a folder, or a live aggregator pull. Card and account numbers are redacted on ingest. Overlapping exports are de-duplicated; a real double charge inside one statement is kept. | `sources/`, `analysis.py` |
+| **Pick a data source automatically** | Aggregator (Sophtron) → your statements folder → bundled sample. Every result reports `data_source`, so demo data is never presented as yours. | `analysis.data_source()` |
+| **Categorize** | Keyword rules → classical ML (TF-IDF + logistic regression, retrained from your corrections) → optional LLM fallback. | `ingestion/categorizer.py`, `finetune/sklearn_model.py` |
+| **Find money leaks** | Deterministic detectors: duplicate charges, subscription price hikes, with monthly $ impact. | `monitor/leaks.py` |
+| **Expose tools to any assistant** | MCP over stdio: `spending_summary`, `scan_for_leaks`, `get_transactions`, `list_accounts`. | `mcp/server.py`, `skills/aegis-finance/SKILL.md` |
+| **Defend against prompt injection** | Merchant text is untrusted: invisible/bidi characters stripped, length-capped, instruction-like text replaced with a visible flag. Applied to MCP, chat, and CrewAI tool output. | `safety.py` |
+| **Privacy modes** | `AEGIS_OFFLINE=1` never calls an LLM. `AEGIS_LLM_BASE_URL` sends the optional fallback to a local model (e.g. Ollama). | `config.py` |
+| **Other interfaces** | Gradio chat with RAG, CrewAI crew (analyst → critic → notifier), observability dashboard, feedback-review UI, public demo Space (sample data only). | `chat/`, `crew/`, `dashboard/`, `feedback/`, `space_app.py` |
+| **Trust layer** | Cost/latency/trace logging, groundedness + LLM-judge metrics, drift gate, feedback → retrain loop. | `observability/`, `eval/`, `feedback/` |
+| **Quality gate** | 59 offline tests (categorizer, detectors, analysis, MCP end-to-end, injection, model plumbing) plus an accuracy gate, run in CI on every change. CI also blocks private package mirrors in `uv.lock`. | `tests/`, `.github/workflows/aegis-ci.yml` |
+
+Where data lives: everything Aegis writes goes to `AEGIS_HOME`. Installed: `~/.aegis`
+(statements in `~/.aegis/statements/`). Source checkout: this folder, with statements in the
+git-ignored `private/statements/`.
+
+### Architecture (v0.2)
+
+```mermaid
+flowchart LR
+    subgraph SRC["Data sources (priority order)"]
+        AGG["1 · Aggregator API<br/>(Sophtron, optional)"]
+        ST["2 · Your statements<br/>~/.aegis/statements/*.csv|pdf"]
+        SM["3 · Bundled sample<br/>(aegis/sample_data)"]
+    end
+    AGG --> ING
+    ST --> ING
+    SM --> ING
+    ING["Ingestion<br/>redact PII → normalize → de-dupe"] --> CAT
+    CAT["Categorize<br/>rules → classical ML → LLM (optional)"]
+    LLM{{"LLM fallback<br/>cloud · local (Ollama) · off"}} -.-> CAT
+    CAT --> A["analysis.py<br/>spending_summary · scan_leaks · get_transactions<br/>+ data_source label"]
+    A --> SAFE["safety.py<br/>sanitize untrusted text"]
+    SAFE --> MCP["MCP server<br/>aegis-finance-mcp (stdio)"]
+    SAFE --> CHAT["Gradio chat + RAG"]
+    SAFE --> CREW["CrewAI crew"]
+    SKILL["Agent Skill<br/>SKILL.md"] -.guides.-> HOST
+    MCP --> HOST["Your assistant<br/>Claude · Cursor · any MCP host"]
+    subgraph TRUST["Trust layer"]
+        EV["evals + CI gate"]
+        OB["cost · latency · traces"]
+        FB["feedback → retrain"]
+    end
+    A -.-> TRUST
+    FB -.-> CAT
+```
+
+Everything left of the MCP server runs on your machine. Aegis sends data out only when you
+configure a cloud LLM or the aggregator. The assistant's model does see the tool results it
+asks for, so for a fully on-device setup, pair Aegis with a local host model and
+`AEGIS_OFFLINE=1`.
+
+### Models in use, and whether they are current
+
+| Purpose | Model (setting) | Used by | Current? |
+|---|---|---|---|
+| Main categorization | Keyword rules + TF-IDF/logistic regression | `categorizer.py` | ✅ Not an LLM, so it doesn't age. It was the most accurate option in our own benchmark (100% vs 94% for `gpt-4o-mini`). |
+| Unknown merchants, messy PDFs, CSV header mapping | `gpt-4o-mini` (`AEGIS_CHEAP_MODEL`) | `categorizer.py`, `pdf_source.py`, `csv_mapper.py` | ❌ Released mid-2024; superseded |
+| Chat answers, leak summaries, MCP demo client | `gpt-4o` (`AEGIS_SMART_MODEL`) | `chat/agent.py`, `monitor/leaks.py`, `mcp/client.py` | ❌ Released 2024; superseded |
+| LLM judge (eval) | `AEGIS_JUDGE_MODEL`, defaults to `gpt-4o` | `eval/metrics.py` | ❌ Superseded, and self-judging by default |
+| CrewAI agents | `openai/gpt-4o-mini` (`AEGIS_CREW_MODEL`) | `crew/finance_crew.py` | ❌ Superseded (now configurable) |
+| Embeddings for semantic search | `text-embedding-3-small` (`AEGIS_EMBED_MODEL`) | `rag/` | ⚠️ Still works and is cheap, but it's a 2024 model and needs the cloud |
+| OpenAI fine-tuning base | `gpt-4o-mini-2024-07-18` | `finetune/openai_finetune.py` | ❌ OpenAI disabled self-serve fine-tuning (403) |
+| QLoRA fine-tuning | `meta-llama/Llama-3.2-1B-Instruct` | `finetune/qlora_colab.py` | ❌ 2024; newer small open models exist |
+| Model comparison list | `gpt-4o-mini`, `claude-haiku-4.5`, `gemini-2.5-flash`, `llama-3.3-70b` (`AEGIS_FRONTIER_MODELS`) | `eval/frontier_bakeoff.py` | ❌ Each is one or more generations old |
+
+**Impact:** low for the product, high for credibility. The MCP tools need no LLM at all,
+because rules and classical ML do the work. The LLMs only cover edge cases, the chat UI, and
+the demos, but outdated model names are the first thing a technical reviewer notices.
+
+### Recommended model changes
+
+Principle: **let the benchmark pick, not the brand.** The bake-off harness already exists, so
+each change below means "add the candidate, rerun, adopt the winner". Note that this document
+was written with Claude, and Claude models appear below as candidates; the bake-off, not this
+document, should decide.
+
+**1. Make every model configurable ✅ done in v0.2**
+- CrewAI agents read `AEGIS_CREW_MODEL` (no model in YAML) and use `AEGIS_LLM_BASE_URL` when set.
+- The LLM judge reads `AEGIS_JUDGE_MODEL`. Every eval record stores `judge_model` and
+  `self_judged`, so a run where a model graded itself is visible. **Set a judge from a
+  different provider before trusting judge scores.**
+- All 11 chat calls go through `aegis/llm.py`. If a model rejects `temperature`, it retries
+  without it and remembers that, so no hardcoded list of model names is needed.
+- Prices for new models come from `AEGIS_MODEL_PRICES` (JSON). Calls to unpriced models are
+  marked `priced: false`, and the dashboard shows the count instead of silently reporting $0.
+- Tests guard all of this, including one that fails if any code calls the SDK directly.
+
+So **changing a model is now a settings change**: edit `.env`, rerun the bake-off, compare.
+
+**2. Default local path (fits the local-first positioning)**
+- LLM fallback: a small open-weight model through Ollama via `AEGIS_LLM_BASE_URL`. Candidates
+  to benchmark: a recent Qwen small model and a recent Llama/Gemma small model.
+  Categorization and header mapping are narrow tasks, and a 1–8B model is usually enough.
+- Embeddings: a local embedding model through the same endpoint. Better still, retire
+  embeddings over transactions once the code-executing analyst (next steps, #4) replaces RAG.
+
+**3. Default cloud path (optional, for users who opt in)**
+- Cheap tier (categorization, PDF structuring): a current small, fast model. Candidates:
+  Claude Haiku 5.5, plus the current small OpenAI and Gemini models.
+- Smart tier (chat, summaries, agents): a current mid-tier model. Candidates: Claude Sonnet
+  5.5, plus the current OpenAI and Gemini mid-tier models.
+- Route them through the existing OpenAI-compatible gateway setting (`AEGIS_GATEWAY_BASE_URL`,
+  e.g. OpenRouter), so one key reaches every provider. **Verify exact model slugs on the
+  gateway before configuring.** The names here are model families, not checked slugs.
+
+**4. Fine-tuning**
+- Remove the OpenAI fine-tuning path from the default story; it is unavailable to new accounts.
+- Re-run QLoRA on a current small open model and compare it against the classical model.
+  Keep it only if it beats TF-IDF + logistic regression on accuracy per dollar.
+
+**5. Keep it current without rewriting code**
+- Model names live only in env/config, never in code or YAML (enforced by #1).
+- Pin dated model snapshots where the provider offers them, so behavior doesn't drift silently.
+- Run the bake-off on a schedule (e.g. a quarterly CI job with a small budgeted key) and
+  record results in `artifacts/`. Adopt a new model only when it wins on the golden set.
+- Keep a short "models last reviewed: <date>" line in this section and update it when you rerun.
+
+_Models last reviewed: 2026-12-09._
+
+### What's next
+
+The full ordered list is in `PLAN.md` → "Product direction". In short:
+
+1. **Ship v0.2:** merge, release to PyPI, list in MCP + skills directories, launch post.
+2. **Validate demand:** landing page + waitlist, 15–20 user conversations.
+3. **Model refresh:** pick current names (verify on the gateway), set them in `.env`, rerun the bake-off, adopt the winners.
+4. **Code-executing analyst** (trimmed Phase 8): exact answers over the full transaction
+   history in a sandbox, replacing semantic search over structured data.
+5. **Approval-gated actions** (Phase 7, LangGraph): draft a cancellation or dispute and act
+   only after the user approves.
+6. **Weekly guardian report** (trimmed Phase 5).
+7. **Later:** Plaid adapter, encrypted local store, the stateless MCP 2026-07-28 spec when a
+   remote endpoint is needed (stdio is unaffected).
+
+---
+
 ## The single most important insight
 
 **Phase 4 didn't replace Phase 1 — it wrapped it, and every interface since routes through

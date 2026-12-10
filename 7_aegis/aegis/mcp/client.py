@@ -16,6 +16,7 @@ from datetime import timedelta
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from aegis.llm import chat_completion
 from aegis.config import SMART_MODEL, get_client
 from aegis.observability.cost import log_llm_call
 
@@ -74,7 +75,7 @@ async def _run(question: str, max_steps: int = 8, verbose: bool = True) -> str:
             ]
 
             for _ in range(max_steps):
-                resp = client.chat.completions.create(
+                resp = chat_completion(client, 
                     model=SMART_MODEL, temperature=0.2, messages=messages, tools=tools,
                 )
                 log_llm_call("mcp.agent", SMART_MODEL, resp.usage)

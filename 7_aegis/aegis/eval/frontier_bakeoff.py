@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from aegis.llm import chat_completion
 from aegis.config import get_client  # noqa: E402
 from aegis.models import CATEGORIES  # noqa: E402
 
@@ -103,7 +104,7 @@ def _parse_category(text: str) -> str:
 
 def _classify(client, model: str, description: str) -> tuple[str, int, int]:
     """Ask the model for one category. Returns (category, input_tokens, output_tokens)."""
-    resp = client.chat.completions.create(
+    resp = chat_completion(client, 
         model=model,
         temperature=0,
         messages=[

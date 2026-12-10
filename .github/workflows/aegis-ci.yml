@@ -1,0 +1,47 @@
+name: Aegis CI
+
+# Tests + quality gate for 7_aegis on every push/PR that touches it. Fully offline:
+# no API keys, no aggregator creds — the suite forces AEGIS_OFFLINE=1 itself.
+on:
+  push:
+    branches: [main]
+    paths: ["7_aegis/**", ".github/workflows/aegis-ci.yml"]
+  pull_request:
+    paths: ["7_aegis/**", ".github/workflows/aegis-ci.yml"]
+  workflow_dispatch: {}
+
+defaults:
+  run:
+    working-directory: 7_aegis
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Lockfile only references public PyPI
+        # Guards against a locally re-resolved lock leaking a private/corporate mirror.
+        run: |
+          if grep -o 'registry = "[^"]*"' uv.lock | grep -v 'https://pypi.org/simple'; then
+            echo "::error::uv.lock references a non-PyPI registry. Re-lock with: uv lock --no-config"
+            exit 1
+          fi
+
+      - name: Install (locked)
+        run: uv sync --locked --group dev
+
+      - name: Unit + MCP + safety tests, offline eval gate
+        run: uv run --locked pytest -q
+
+      - name: Wheel ships the bundled sample data
+        run: |
+          uv build --wheel --out-dir dist-ci
+          unzip -l dist-ci/*.whl | grep -q 'aegis/sample_data/sample_card_statement.csv'

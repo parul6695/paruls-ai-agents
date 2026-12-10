@@ -28,6 +28,23 @@ This project is demonstrating the skills
 *LLM Engineering* and *AI Agents* : RAG, multi-agent orchestration, tool use
 (MCP), fine-tuning, cost-aware model routing, and production-style eval/observability.
 
+## Local-first: use it with your own assistant (v0.2)
+
+Aegis ships as an MCP server (`aegis-finance-mcp`) plus an Agent Skill, so it plugs into
+Claude, Cursor, or any MCP host. Your statements stay on your machine:
+
+```bash
+mkdir -p ~/.aegis/statements          # drop exported CSV/PDF statements here
+uvx aegis-finance-mcp                 # or add {"command":"uvx","args":["aegis-finance-mcp"]} to your MCP config
+```
+
+- Works with zero config on a bundled sample. Every result is labeled `data_source`.
+- `AEGIS_OFFLINE=1` never calls an LLM. `AEGIS_LLM_BASE_URL` points the optional fallback at a local model.
+- Tool output is sanitized against prompt injection from merchant text (`aegis/safety.py`).
+- Tests: `uv run --no-config pytest` (59 offline tests + accuracy gate, run in CI by `.github/workflows/aegis-ci.yml`).
+
+See `CHANGELOG.md` for what changed in 0.2.0.
+
 > New to the code? Read **`ARCHITECTURE.md`** — a layered, execution-order guide to
 > understanding the codebase (foundations → Phase 1 core → Phase 4 crew → trust layer).
 
@@ -109,7 +126,8 @@ flowchart LR
 | **9** | Fine-tuning: dataset + classical-ML bake-off + OpenAI FT (deprecated) + QLoRA (Colab) | ✅ done |
 | **10** | Feedback loop: correct → golden set → retrain → deploy, with measured before/after | ✅ done |
 | 2b | Multi-modal receipts (vision) + Whisper audio + web enrichment ingestion | ⬜ |
-| — | Full eval harness (LLM-as-judge, groundedness) wired into CI | ⬜ |
+| **v0.2** | Local-first release: statements folder, offline/local-LLM modes, prompt-injection hardening, `data_source` labels, Agent Skill, test suite + CI quality gate, packaging fixes | ✅ done |
+| — | LLM-path evals (LLM-as-judge, groundedness) in CI with a budgeted API key | ⬜ |
 | — | Langfuse / Phoenix observability dashboard | ⬜ |
 
 ## Project layout

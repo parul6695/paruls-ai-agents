@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aegis.config import DATA_DIR, has_openai  # noqa: E402
+from aegis.config import SAMPLE_STATEMENT, has_openai  # noqa: E402
 from aegis.ingestion.categorizer import categorize  # noqa: E402
 from aegis.models import CATEGORIES  # noqa: E402
 from aegis.monitor.leaks import find_leaks, summarize  # noqa: E402
@@ -61,7 +61,7 @@ def _map_source_category(raw: str | None) -> str | None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Import a card/bank statement (CSV or PDF) into Aegis.")
-    ap.add_argument("path", nargs="?", default=str(DATA_DIR / "sample_card_statement.csv"))
+    ap.add_argument("path", nargs="?", default=str(SAMPLE_STATEMENT))
     ap.add_argument("--no-rag", action="store_true", help="Skip building the RAG store.")
     args = ap.parse_args()
 

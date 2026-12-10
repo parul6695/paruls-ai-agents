@@ -6,11 +6,12 @@ where the Phase-1 detectors are exposed as tools (see aegis/crew/tools.py).
 """
 from __future__ import annotations
 
-from crewai import Agent, Crew, Process, Task
+from crewai import LLM, Agent, Crew, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
 from crewai.project import CrewBase, agent, crew, task
 from pydantic import BaseModel, Field
 
+from aegis.config import CREW_MODEL, LLM_API_KEY, LLM_BASE_URL
 from aegis.crew.guardrails import savings_total_guardrail
 from aegis.crew.tools import query_transactions, scan_transactions, send_notification
 
@@ -24,6 +25,17 @@ class CrewFinding(BaseModel):
 
 class FindingsReport(BaseModel):
     findings: list[CrewFinding]
+
+
+def crew_llm() -> LLM:
+    """The model every agent uses — from config (AEGIS_CREW_MODEL), never hardcoded YAML.
+
+    With AEGIS_LLM_BASE_URL set, the crew talks to that OpenAI-compatible endpoint
+    (e.g. a local Ollama model), matching the rest of Aegis.
+    """
+    if LLM_BASE_URL:
+        return LLM(model=CREW_MODEL, base_url=LLM_BASE_URL, api_key=LLM_API_KEY or "local")
+    return LLM(model=CREW_MODEL)
 
 
 @CrewBase
@@ -41,6 +53,7 @@ class FinanceCrew:
         return Agent(
             config=self.agents_config["financial_analyst"],  # type: ignore[index]
             tools=[scan_transactions, query_transactions],
+            llm=crew_llm(),
             verbose=True,
         )
 
@@ -49,6 +62,7 @@ class FinanceCrew:
         return Agent(
             config=self.agents_config["risk_critic"],  # type: ignore[index]
             tools=[query_transactions],
+            llm=crew_llm(),
             verbose=True,
         )
 
@@ -57,6 +71,7 @@ class FinanceCrew:
         return Agent(
             config=self.agents_config["notifier"],  # type: ignore[index]
             tools=[send_notification],
+            llm=crew_llm(),
             verbose=True,
         )
 
