@@ -3,12 +3,12 @@
 # ("aegis-finance-mcp") so `uvx aegis-finance-mcp` works in one shot.
 [project]
 name = "aegis-finance-mcp"
-version = "0.1.1"
-description = "Aegis - autonomous personal finance analyst & guardian, exposed as an MCP server"
+version = "0.2.0"
+description = "Local-first personal finance analyst for any AI assistant: an MCP server that finds money leaks in your own statements"
 readme = "README_PYPI.md"
 license = { text = "MIT" }
 authors = [{ name = "Parul Gupta", email = "parulmscs@gmail.com" }]
-keywords = ["mcp", "finance", "agents", "llm", "personal-finance"]
+keywords = ["mcp", "finance", "agents", "llm", "personal-finance", "local-first", "privacy", "agent-skills"]
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "crewai[tools]==1.14.4",
@@ -51,3 +51,10 @@ only-include = ["aegis"]
 
 [tool.uv]
 package = true
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]

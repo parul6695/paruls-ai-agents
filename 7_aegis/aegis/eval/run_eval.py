@@ -13,12 +13,13 @@ from pathlib import Path
 # Allow `python aegis/eval/run_eval.py` from anywhere.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from aegis.config import PRIVATE_DIR  # noqa: E402
 from aegis.ingestion.categorizer import categorize  # noqa: E402
 from aegis.models import Transaction  # noqa: E402
 
 # Committed synthetic set (clean, shareable) vs the private hand-labeled REAL set.
 GOLDEN = Path(__file__).with_name("golden_dataset.jsonl")
-PRIVATE_GOLDEN = Path(__file__).resolve().parents[2] / "private" / "golden_real.jsonl"
+PRIVATE_GOLDEN = PRIVATE_DIR / "golden_real.jsonl"
 THRESHOLD = 0.9        # gate for the clean committed set
 REAL_THRESHOLD = 0.7   # realistic gate for noisy real merchant strings
 

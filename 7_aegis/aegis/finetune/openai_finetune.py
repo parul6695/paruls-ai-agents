@@ -12,6 +12,7 @@ import json
 import time
 from pathlib import Path
 
+from aegis.llm import chat_completion
 from aegis.config import ARTIFACTS_DIR, CHEAP_MODEL, DATA_DIR, get_client
 from aegis.finetune.dataset import SYSTEM_PROMPT, build
 
@@ -111,7 +112,7 @@ def classify(description: str, model: str | None = None) -> tuple[str, object]:
     Returns (category, usage)."""
     client = get_client()
     model = model or ft_model_id() or CHEAP_MODEL
-    resp = client.chat.completions.create(
+    resp = chat_completion(client, 
         model=model,
         temperature=0,
         messages=[

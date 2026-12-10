@@ -10,8 +10,9 @@ Tools:
     get_transactions     -> recent categorized transactions (for grounding)
 
 All logic lives in `aegis.analysis` (shared with the chat agent); this module is a
-thin MCP wrapper. Data comes from Sophtron when credentials are present, else the
-bundled sample so the server always runs.
+thin MCP wrapper. Data comes from (in order): the Sophtron aggregator when configured, your exported
+statements in AEGIS_STATEMENTS_DIR (default ~/.aegis/statements), else the bundled sample.
+Everything runs locally; tool output is sanitized against prompt injection (aegis.safety).
 """
 from __future__ import annotations
 
@@ -22,12 +23,25 @@ from mcp.server.fastmcp import FastMCP
 
 from aegis import analysis
 from aegis.analysis import DEFAULT_DAYS
+from aegis.safety import UNTRUSTED_NOTE, sanitize
 
 # Keep stdio clean: silence per-call HTTP + framework chatter (it's not the agent's output).
 for _n in ("httpx", "openai", "mcp", "mcp.server.lowlevel.server"):
     logging.getLogger(_n).setLevel(logging.WARNING)
 
-mcp = FastMCP("aegis-finance")
+mcp = FastMCP(
+    "aegis-finance",
+    instructions=(
+        "Aegis exposes the user's personal finance data as read-only tools. Ground every "
+        "number you state in a tool result. Check `data_source`: if it is 'sample', say the "
+        "figures are demo data, not the user's. " + UNTRUSTED_NOTE
+    ),
+)
+
+
+def _out(obj) -> str:
+    """Every tool result passes through the injection-hygiene layer before leaving."""
+    return json.dumps(sanitize(obj), indent=2, default=str)
 
 
 @mcp.tool()
@@ -37,15 +51,15 @@ def list_accounts() -> str:
     (never below 0) to decide what to pay; a negative `days_until_due` means the date has passed."""
     view = analysis.accounts_view()
     if not view:
-        return json.dumps({"note": "No linked accounts (aggregator creds absent); other tools use sample data."})
-    return json.dumps(view, indent=2, default=str)
+        return _out({"note": f"No linked accounts (aggregator not configured); other tools use data_source={analysis.data_source()!r}."})
+    return _out(view)
 
 
 @mcp.tool()
 def spending_summary(days: int = DEFAULT_DAYS) -> str:
     """Total spend and a by-category breakdown over the last `days` days.
     Credits/refunds (negative amounts) are excluded from spend."""
-    return json.dumps(analysis.spending_summary(days), indent=2)
+    return _out(analysis.spending_summary(days))
 
 
 @mcp.tool()
@@ -53,7 +67,7 @@ def scan_for_leaks(days: int = DEFAULT_DAYS) -> str:
     """Run deterministic detectors (duplicate charges, subscription price hikes) over
     the last `days` days. Returns findings with title, detail, and monthly_impact.
     These are grounded facts — prefer them over guessing."""
-    return json.dumps(analysis.scan_leaks(days), indent=2)
+    return _out(analysis.scan_leaks(days))
 
 
 @mcp.tool()
@@ -64,7 +78,7 @@ def get_transactions(days: int = DEFAULT_DAYS, category: str = "", limit: int = 
     if category:
         txns = [t for t in txns if (t.category or "").lower() == category.lower()]
     rows = [{"date": t.date, "description": t.description, "amount": t.amount, "category": t.category} for t in txns[:limit]]
-    return json.dumps(rows, indent=2)
+    return _out({"data_source": analysis.data_source(), "transactions": rows})
 
 
 def main() -> None:

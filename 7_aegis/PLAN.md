@@ -292,7 +292,8 @@ Set `AEGIS_USE_SKLEARN=1` to route the live categorizer's non-rule path through 
 retrained model — closing the loop end-to-end (correct → retrain → used in production).
 **Interview value:** "how did you handle drift/degradation and get people to trust it?" —
 a concrete, measurable learning loop where user feedback demonstrably improves the model.
-_Remaining in Phase 10:_ Langfuse/Phoenix tracing upgrade + Docker/HF Spaces deployment.
+**HF Spaces deployment ✅ done** (sample-data demo, auto-deployed by `deploy-aegis-hf.yml`).
+_Remaining in Phase 10:_ OpenTelemetry GenAI tracing (Langfuse) in place of the `@trace` stub.
 
 ---
 
@@ -309,8 +310,34 @@ For a **portfolio piece**, Phases 1 → 5 + 9 already demonstrate ~80% of both c
 tell a complete story. Phases 6–8 are "show every framework" completeness — sequence for
 impact and stop when the story is compelling.
 
-**Suggested next phase:** Phase 4 (CrewAI crew) — biggest résumé upgrade, and it reuses
-existing CrewAI muscle memory from `3_crew/stock_picker`.
+---
+
+## Product direction (decided 2026-12-09): local-first finance guardian
+
+Consumer assistants (ChatGPT, Claude, Gemini, …) now ship personal-finance features, so a
+standalone finance chatbot is a commodity. Aegis is positioned as **a private, local-first
+finance tool layer for the assistant you already use**: MCP server + Agent Skill, data
+parsed on-device, trust layer (grounding, evals, injection hygiene) as the differentiator.
+Open core: the MCP server stays MIT; paid features come later.
+
+**v0.2.0 ✅ done** — statements folder, offline / local-LLM modes, prompt-injection
+hardening, `data_source` labels, Agent Skill, config-only model swaps, 59-test suite + CI gate, packaging fixes
+(see `CHANGELOG.md`).
+
+**Next, in order (keep scope tight):**
+1. Ship: merge, release 0.2.0 to PyPI, submit to MCP + skills directories, short launch post.
+2. Validate: landing page + waitlist; 15–20 user conversations before building more.
+3. Models: plumbing is done in v0.2 (wrapper, judge/crew/pricing settings). Remaining:
+   choose current names, set them in `.env`, rerun the bake-off (include one small
+   open-weight model for the local path) and adopt the winners. Set a cross-provider judge.
+4. Phase 8, trimmed: sandboxed code-executing analyst (replaces Chroma search over
+   structured transactions). Drop the AutoGen agent-factory (AutoGen is in maintenance).
+5. Phase 7: LangGraph approval-gated actions (draft a cancellation / dispute).
+6. Phase 5, trimmed: scheduled weekly guardian report only.
+7. Later: Plaid adapter, encrypted local store, MCP 2026-07-28 stateless spec when a
+   remote endpoint is needed (stdio is unaffected).
+
+Dropped: rebuilding the app in every framework; Phase 2b multimodal (commodity now).
 
 ---
 

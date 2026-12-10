@@ -10,11 +10,10 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from aegis.config import DATA_DIR
+from aegis.config import PRIVATE_DIR
 from aegis.models import CATEGORIES
 
-PRIVATE_DIR = DATA_DIR.parent / "private"
-PRIVATE_DIR.mkdir(exist_ok=True)
+PRIVATE_DIR.mkdir(parents=True, exist_ok=True)
 FEEDBACK_FILE = PRIVATE_DIR / "feedback.jsonl"
 GOLDEN_REAL = PRIVATE_DIR / "golden_real.jsonl"
 

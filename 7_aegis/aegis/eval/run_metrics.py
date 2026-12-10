@@ -63,6 +63,8 @@ def run() -> dict:
         "categorization_accuracy": accuracy,
         "groundedness": ground["score"],
         "judge_score": judge["score"],
+        "judge_model": judge.get("judge_model"),
+        "self_judged": judge.get("self_judged"),
         "run_cost_usd": run_cost,
         "latency_ms": latency_ms,
         "savings_found_usd": savings,

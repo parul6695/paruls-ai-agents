@@ -7,22 +7,49 @@ the "how do you measure ROI on an AI initiative?" interview answer.
 from __future__ import annotations
 
 import json
+import logging
+import os
 from datetime import datetime, timezone
 
 from aegis.config import ARTIFACTS_DIR
 
 _LLM_CALLS_FILE = ARTIFACTS_DIR / "llm_calls.jsonl"
+log = logging.getLogger(__name__)
 
-# USD per 1,000,000 tokens (input, output). Update as provider pricing changes.
+# USD per 1,000,000 tokens (input, output) for the shipped defaults. Add or override
+# prices for any other model WITHOUT a code change via AEGIS_MODEL_PRICES, e.g.
+#   AEGIS_MODEL_PRICES='{"my-model": {"input": 0.25, "output": 1.25}}'
+# Local models (via AEGIS_LLM_BASE_URL) cost nothing per token: price them at 0.
 PRICING: dict[str, dict[str, float]] = {
     "gpt-4o": {"input": 2.50, "output": 10.00},
     "gpt-4o-mini": {"input": 0.15, "output": 0.60},
     "text-embedding-3-small": {"input": 0.02, "output": 0.0},
 }
+try:
+    PRICING.update(json.loads(os.getenv("AEGIS_MODEL_PRICES") or "{}"))
+except json.JSONDecodeError:
+    log.warning("AEGIS_MODEL_PRICES is not valid JSON; ignoring it")
+
+_WARNED: set[str] = set()
+
+
+def _rates(model: str) -> dict[str, float] | None:
+    """Exact name first, then without a provider prefix ("openai/gpt-4o" -> "gpt-4o")."""
+    return PRICING.get(model) or PRICING.get(model.split("/", 1)[-1])
+
+
+def is_priced(model: str) -> bool:
+    return _rates(model) is not None
 
 
 def price(model: str, prompt_tokens: int, completion_tokens: int = 0) -> float:
-    rates = PRICING.get(model, {"input": 0.0, "output": 0.0})
+    """USD cost. Unknown models return 0.0, but log_llm_call marks them unpriced."""
+    rates = _rates(model)
+    if rates is None:
+        if model not in _WARNED:
+            _WARNED.add(model)
+            log.warning("no price for model %r; cost logged as unpriced (set AEGIS_MODEL_PRICES)", model)
+        return 0.0
     return round(
         (prompt_tokens * rates["input"] + completion_tokens * rates["output"]) / 1_000_000,
         6,
@@ -41,6 +68,8 @@ def log_llm_call(name: str, model: str, usage) -> float:
         "prompt_tokens": prompt,
         "completion_tokens": completion,
         "cost_usd": cost,
+        # False = the $0 above is unknown, not free. The dashboard should not trust it.
+        "priced": is_priced(model),
     }
     with _LLM_CALLS_FILE.open("a") as f:
         f.write(json.dumps(rec) + "\n")
@@ -55,3 +84,8 @@ def read_llm_calls() -> list[dict]:
 
 def total_spend() -> float:
     return round(sum(c["cost_usd"] for c in read_llm_calls()), 6)
+
+
+def unpriced_calls() -> int:
+    """Calls whose model had no known price — their cost is missing from total_spend()."""
+    return sum(1 for c in read_llm_calls() if c.get("priced") is False)

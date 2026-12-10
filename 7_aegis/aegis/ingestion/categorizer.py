@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
+from aegis.llm import chat_completion
 from aegis.config import CHEAP_MODEL, get_client
 from aegis.models import CATEGORIES, Transaction
 from aegis.observability.cost import log_llm_call
@@ -42,10 +44,21 @@ _RULES: dict[str, str] = {
 }
 
 
+# Short keys are matched as whole words: a bare substring check let "inn" hit
+# "WINN-DIXIE"/"DINNER" (-> Travel) and "shell" hit "SHELLFISH SHACK" (-> Transport).
+# Longer keys only need a word boundary at the start, so "trader joe" still matches
+# "TRADER JOES" and "cloudstore" matches "CLOUDSTORE.COM".
+_WHOLE_WORD = {"inn", "amc", "shell", "hotel", "hulu"}
+_RULE_PATTERNS: list[tuple[re.Pattern, str]] = [
+    (re.compile(rf"\b{re.escape(k)}\b" if k in _WHOLE_WORD else rf"\b{re.escape(k)}"), cat)
+    for k, cat in _RULES.items()
+]
+
+
 def _rule_category(description: str) -> str | None:
     d = description.lower()
-    for key, cat in _RULES.items():
-        if key in d:
+    for pattern, cat in _RULE_PATTERNS:
+        if pattern.search(d):
             return cat
     return None
 
@@ -83,7 +96,7 @@ def _llm_category(client, description: str) -> str:
 
     # If a fine-tuned model is configured, it was trained to emit the bare category.
     if FT_MODEL:
-        resp = client.chat.completions.create(
+        resp = chat_completion(client, 
             model=FT_MODEL,
             temperature=0,
             messages=[
@@ -102,7 +115,7 @@ def _llm_category(client, description: str) -> str:
         cat = resp.choices[0].message.content.strip()
         return cat if cat in CATEGORIES else "Other"
 
-    resp = client.chat.completions.create(
+    resp = chat_completion(client, 
         model=CHEAP_MODEL,
         temperature=0,
         messages=[

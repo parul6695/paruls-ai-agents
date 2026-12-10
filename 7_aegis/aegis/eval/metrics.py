@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 import re
 
-from aegis.config import SMART_MODEL, get_client
+from aegis.llm import chat_completion
+from aegis.config import JUDGE_MODEL, SMART_MODEL, get_client
 from aegis.models import Finding
 from aegis.observability.cost import log_llm_call
 
@@ -60,11 +61,13 @@ def llm_judge_summary(summary: str, findings: list[Finding]) -> dict:
     if client is None:
         return {"score": None, "rationale": "no OpenAI client (offline)"}
 
+    # Recorded with every score so a self-graded run is visible on the dashboard.
+    meta = {"judge_model": JUDGE_MODEL, "self_judged": JUDGE_MODEL == SMART_MODEL}
     facts = "\n".join(
         f"- {f.title}: {f.detail} (${f.monthly_impact:.2f}/mo)" for f in findings
     )
-    resp = client.chat.completions.create(
-        model=SMART_MODEL,
+    resp = chat_completion(client, 
+        model=JUDGE_MODEL,
         temperature=0,
         messages=[
             {
@@ -80,9 +83,9 @@ def llm_judge_summary(summary: str, findings: list[Finding]) -> dict:
         ],
         response_format={"type": "json_object"},
     )
-    log_llm_call("eval.judge", SMART_MODEL, resp.usage)
+    log_llm_call("eval.judge", JUDGE_MODEL, resp.usage)
     try:
         data = json.loads(resp.choices[0].message.content)
-        return {"score": int(data["score"]), "rationale": data.get("rationale", "")}
+        return {**meta, "score": int(data["score"]), "rationale": data.get("rationale", "")}
     except (json.JSONDecodeError, KeyError, ValueError):
-        return {"score": None, "rationale": "judge returned unparseable output"}
+        return {**meta, "score": None, "rationale": "judge returned unparseable output"}

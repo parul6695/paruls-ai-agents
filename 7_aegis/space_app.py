@@ -13,8 +13,15 @@ from __future__ import annotations
 import os
 
 # Safety first: a public Space must never authenticate to a real bank aggregator.
+# Set to "" rather than pop(): aegis.config calls load_dotenv() on import, which would
+# re-add creds from a local .env — but dotenv never overrides a key that already exists.
 for _cred in ("SOPHTRON_USER_ID", "SOPHTRON_ACCESS_KEY"):
-    os.environ.pop(_cred, None)
+    os.environ[_cred] = ""
+# ...nor read user statement files: point the statements folder at a fresh empty dir so
+# the bundled synthetic sample is the only possible data source.
+import tempfile  # noqa: E402
+
+os.environ["AEGIS_STATEMENTS_DIR"] = tempfile.mkdtemp(prefix="aegis-space-empty-")
 
 # Disable Gradio 6 SSR (the Node proxy in front of Python). On HF Spaces the Node
 # server tears down right after boot ("Stopping Node.js server...") and takes the
