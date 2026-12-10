@@ -327,9 +327,9 @@ hardening, `data_source` labels, Agent Skill, config-only model swaps, 59-test s
 **Next, in order (keep scope tight):**
 1. Ship: merge, release 0.2.0 to PyPI, submit to MCP + skills directories, short launch post.
 2. Validate: landing page + waitlist; 15–20 user conversations before building more.
-3. Models: plumbing is done in v0.2 (wrapper, judge/crew/pricing settings). Remaining:
-   choose current names, set them in `.env`, rerun the bake-off (include one small
-   open-weight model for the local path) and adopt the winners. Set a cross-provider judge.
+3. Models: ✅ OpenAI tier refreshed in 0.2.1 by measurement (luna / terra / sol judge).
+   Remaining: fund the gateway and run the cross-provider comparison; migrate tool calls to
+   the Responses API; benchmark qwen4-35b-a3b locally; grow the chat check into a real eval.
 4. Phase 8, trimmed: sandboxed code-executing analyst (replaces Chroma search over
    structured transactions). Drop the AutoGen agent-factory (AutoGen is in maintenance).
 5. Phase 7: LangGraph approval-gated actions (draft a cancellation / dispute).

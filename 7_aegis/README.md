@@ -41,7 +41,7 @@ uvx aegis-finance-mcp                 # or add {"command":"uvx","args":["aegis-f
 - Works with zero config on a bundled sample. Every result is labeled `data_source`.
 - `AEGIS_OFFLINE=1` never calls an LLM. `AEGIS_LLM_BASE_URL` points the optional fallback at a local model.
 - Tool output is sanitized against prompt injection from merchant text (`aegis/safety.py`).
-- Tests: `uv run --no-config pytest` (59 offline tests + accuracy gate, run in CI by `.github/workflows/aegis-ci.yml`).
+- Tests: `uv run --no-config pytest` (63 offline tests + accuracy gate, run in CI by `.github/workflows/aegis-ci.yml`).
 
 See `CHANGELOG.md` for what changed in 0.2.0.
 

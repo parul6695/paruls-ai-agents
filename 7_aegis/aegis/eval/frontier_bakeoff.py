@@ -4,14 +4,21 @@ For each model we run the SAME golden set and report accuracy, average latency,
 total tokens, and an estimated cost. This is the "weigh up the leading models and
 pick the best one for a task" skill — a concrete cost-vs-accuracy comparison.
 
-Uses your OPENAI_API_KEY and OpenAI models. To compare more, just add model names
-to MODELS below (or set AEGIS_FRONTIER_MODELS="gpt-4o-mini,gpt-4o").
+With AEGIS_GATEWAY_API_KEY set (OpenRouter by default), every model goes through the
+gateway, so one key compares OpenAI, Anthropic, Google and open-weight models. Without it,
+falls back to OPENAI_API_KEY and OpenAI models only. Choose models with
+AEGIS_FRONTIER_MODELS="openai/gpt-4o-mini,anthropic/claude-haiku-5.5,...". Plain names
+("gpt-4o-mini") are treated as OpenAI models.
+
+Golden rows may use either `expected_category` (eval set) or `category` (fine-tune test
+split). Results are saved to artifacts/frontier_bakeoff.json with a timestamp.
 
 Per-token prices are pulled live from OpenRouter's public price list (no key needed);
 if that can't be reached we fall back to the small built-in table.
 
-    uv run python -m aegis.eval.frontier_bakeoff
-    uv run python -m aegis.eval.frontier_bakeoff private/golden_real.jsonl
+    uv run --no-config python -m aegis.eval.frontier_bakeoff data/finetune_test.jsonl
+    uv run --no-config python -m aegis.eval.frontier_bakeoff private/golden_real.jsonl
+    # ^ real merchant strings: this sends them to every compared provider.
 """
 from __future__ import annotations
 
@@ -20,24 +27,32 @@ import os
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from aegis.llm import chat_completion
-from aegis.config import get_client  # noqa: E402
+from aegis.config import ARTIFACTS_DIR, get_client, get_gateway_client  # noqa: E402
+from aegis.llm import chat_completion  # noqa: E402
 from aegis.models import CATEGORIES  # noqa: E402
 
 GOLDEN = Path(__file__).with_name("golden_dataset.jsonl")
+RESULTS_FILE = ARTIFACTS_DIR / "frontier_bakeoff.json"
+_WORKERS = int(os.getenv("AEGIS_BAKEOFF_WORKERS", "8"))
 
 # The models to compare. Add any OpenAI model your key can access.
-MODELS = ["gpt-4o-mini", "gpt-4o"]
+# Default comparison: the shipped cheap model vs its predecessor and the next tier up.
+MODELS = ["gpt-6-luna", "gpt-4o-mini", "gpt-6.1-terra"]
 
 # USD per 1M tokens (input, output). Only used when live pricing can't be fetched.
 # Update from https://openai.com/api/pricing if needed.
 FALLBACK_PRICES = {
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.0),
+    "gpt-6-luna": (0.10, 0.50),
+    "gpt-6.1-terra": (1.00, 5.00),
+    "gpt-6.2-sol": (2.00, 10.00),
 }
 
 _SYSTEM = (
@@ -67,15 +82,15 @@ def _live_prices() -> dict[str, tuple[float, float]]:
 
     prices: dict[str, tuple[float, float]] = {}
     for m in models:
-        slug = m.get("id", "")  # e.g. "openai/gpt-4o"
-        if not slug.startswith("openai/"):
-            continue
-        name = slug.split("/", 1)[1]  # -> "gpt-4o"
+        slug = m.get("id", "")  # e.g. "anthropic/claude-haiku-5.5"
         pricing = m.get("pricing") or {}
         try:
-            prices[name] = (float(pricing["prompt"]), float(pricing["completion"]))
+            p = (float(pricing["prompt"]), float(pricing["completion"]))
         except (KeyError, TypeError, ValueError):
             continue
+        prices[slug] = p
+        if slug.startswith("openai/"):
+            prices[slug.split("/", 1)[1]] = p  # plain OpenAI name -> same price
     return prices
 
 
@@ -117,52 +132,63 @@ def _classify(client, model: str, description: str) -> tuple[str, int, int]:
     return category, usage.prompt_tokens, usage.completion_tokens
 
 
-def _score_model(client, model: str, golden: list[dict], live: dict) -> dict | None:
-    """Run one model over the whole golden set. Returns metrics, or None if unavailable."""
-    correct = in_tokens = out_tokens = 0
-    start = time.perf_counter()
-    for row in golden:
-        try:
-            category, pt, ct = _classify(client, model, row["description"])
-        except Exception as e:  # e.g. the account can't access this model — skip it
-            print(f"  skipped {model} ({type(e).__name__}: {str(e)[:80]})")
-            return None
-        correct += category == row["expected_category"]
-        in_tokens += pt
-        out_tokens += ct
+def _expected(row: dict) -> str:
+    return row.get("expected_category") or row["category"]
 
-    elapsed = time.perf_counter() - start
+
+def _score_model(client, model: str, golden: list[dict], live: dict) -> dict | None:
+    """Run one model over the whole golden set (in parallel). None if unavailable."""
+
+    def one(row):
+        t0 = time.perf_counter()
+        category, pt, ct = _classify(client, model, row["description"])
+        return category == _expected(row), pt, ct, (time.perf_counter() - t0) * 1000
+
+    try:
+        _classify(client, model, golden[0]["description"])  # fail fast on access errors
+        with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+            rows = list(pool.map(one, golden))
+    except Exception as e:  # e.g. no access to this model, or it was retired — skip it
+        print(f"  skipped {model} ({type(e).__name__}: {str(e)[:100]})")
+        return None
+
+    in_tokens = sum(r[1] for r in rows)
+    out_tokens = sum(r[2] for r in rows)
     return {
         "model": model,
-        "accuracy": correct / len(golden),
-        "avg_latency_ms": elapsed / len(golden) * 1000,
+        "accuracy": sum(r[0] for r in rows) / len(golden),
+        "avg_latency_ms": sum(r[3] for r in rows) / len(rows),
         "tokens": in_tokens + out_tokens,
+        "out_tokens": out_tokens,
         "est_cost_usd": _cost(model, in_tokens, out_tokens, live),
     }
 
 
 def _print_table(results: list[dict]) -> None:
     results.sort(key=lambda r: r["accuracy"], reverse=True)
-    print(f"\n{'model':<20}{'acc':>7}{'avg ms':>9}{'tokens':>9}{'~cost':>12}")
-    print("-" * 57)
+    print(f"\n{'model':<40}{'acc':>6}{'avg ms':>9}{'tokens':>9}{'out':>7}{'~cost':>11}")
+    print("-" * 82)
     for r in results:
         cost = f"${r['est_cost_usd']:.5f}" if r["est_cost_usd"] is not None else "n/a"
-        print(f"{r['model']:<20}{r['accuracy']:>6.0%}{r['avg_latency_ms']:>8.0f}ms"
-              f"{r['tokens']:>9}{cost:>12}")
-    print("-" * 57)
+        print(f"{r['model']:<40}{r['accuracy']:>6.0%}{r['avg_latency_ms']:>7.0f}ms"
+              f"{r['tokens']:>9}{r['out_tokens']:>7}{cost:>11}")
+    print("-" * 82)
     best = results[0]
     print(f"\nBest accuracy: {best['model']} ({best['accuracy']:.0%}). "
           f"The cost-vs-accuracy tradeoff is the selection story.")
 
 
 def run(golden_path: Path = GOLDEN) -> list[dict]:
-    client = get_client()
+    gateway = get_gateway_client()
+    client = gateway or get_client()
     if client is None:
-        print("No OpenAI client — set OPENAI_API_KEY in your .env.")
+        print("No LLM client: set AEGIS_GATEWAY_API_KEY (any provider) or OPENAI_API_KEY.")
         return []
 
     golden = [json.loads(line) for line in golden_path.read_text().splitlines() if line.strip()]
     models = _models()
+    if gateway is not None:  # the gateway needs provider-prefixed slugs
+        models = [m if "/" in m else f"openai/{m}" for m in models]
     live = _live_prices()
     price_source = "live (OpenRouter)" if live else "built-in fallback table"
     print(f"Bake-off on {len(golden)} examples | models: {', '.join(models)} "
@@ -176,6 +202,14 @@ def run(golden_path: Path = GOLDEN) -> list[dict]:
 
     if results:
         _print_table(results)
+        RESULTS_FILE.write_text(json.dumps({
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "golden": golden_path.name,
+            "n": len(golden),
+            "via": "gateway" if gateway is not None else "openai",
+            "results": results,
+        }, indent=2))
+        print(f"Saved -> {RESULTS_FILE}")
     return results
 
 

@@ -27,10 +27,77 @@ def _client(completions):
 
 
 @pytest.fixture(autouse=True)
-def _reset_temperature_memory():
+def _reset_compat_memory():
     llm._NO_TEMPERATURE.clear()
+    llm._NO_REASONING_WITH_TOOLS.clear()
     yield
     llm._NO_TEMPERATURE.clear()
+    llm._NO_REASONING_WITH_TOOLS.clear()
+
+
+# Real error strings returned by the OpenAI API on 2026-12-10.
+TOOLS_ERR = ("Function tools with reasoning_effort are not supported for gpt-6-luna in "
+             "/v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.")
+NO_NONE_ERR = ("Unsupported value: 'reasoning_effort' does not support 'none' with this model. "
+               "Supported values are: 'low', 'medium', 'high', and 'xhigh'.")
+
+
+class ReasoningModel:
+    """Mimics gpt-6 behavior: rejects temperature, and tools unless reasoning is off."""
+
+    def __init__(self, allows_none=True):
+        self.allows_none = allows_none
+        self.calls = []
+
+    def create(self, **kw):
+        self.calls.append(kw)
+        if "temperature" in kw:
+            raise ValueError("Unsupported value: 'temperature' does not support 0.2")
+        if kw.get("tools") and kw.get("reasoning_effort") != "none":
+            raise ValueError(TOOLS_ERR)
+        if kw.get("reasoning_effort") == "none" and not self.allows_none:
+            raise ValueError(NO_NONE_ERR)
+        return "ok"
+
+
+def test_tool_calls_on_reasoning_model_get_reasoning_turned_off():
+    c = ReasoningModel()
+    tools = [{"type": "function"}]
+    assert llm.chat_completion(_client(c), model="luna", temperature=0.2, messages=[], tools=tools) == "ok"
+    assert c.calls[-1]["reasoning_effort"] == "none" and "temperature" not in c.calls[-1]
+    # Remembered: the next tool call succeeds on the first try.
+    n = len(c.calls)
+    llm.chat_completion(_client(c), model="luna", temperature=0.2, messages=[], tools=tools)
+    assert len(c.calls) == n + 1
+
+
+def test_reasoning_stays_on_for_calls_without_tools():
+    c = ReasoningModel()
+    llm.chat_completion(_client(c), model="luna", temperature=0.2, messages=[], tools=[{"type": "function"}])
+    llm.chat_completion(_client(c), model="luna", temperature=0.2, messages=[])
+    assert "reasoning_effort" not in c.calls[-1]
+
+
+def test_model_that_needs_responses_api_fails_with_a_clear_error():
+    c = ReasoningModel(allows_none=False)
+    with pytest.raises(llm.ModelNeedsResponsesAPI, match="Responses"):
+        llm.chat_completion(_client(c), model="sol", messages=[], tools=[{"type": "function"}])
+
+
+def test_blank_env_values_fall_back_to_defaults(monkeypatch):
+    # .env.example ships `AEGIS_CHEAP_MODEL=` blank; that must mean "use the default".
+    import importlib
+
+    from aegis import config
+
+    monkeypatch.setenv("AEGIS_CHEAP_MODEL", "")
+    monkeypatch.setenv("AEGIS_SMART_MODEL", "")
+    importlib.reload(config)
+    try:
+        assert config.CHEAP_MODEL and config.SMART_MODEL and config.JUDGE_MODEL != config.SMART_MODEL
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
 
 
 def test_temperature_is_sent_to_models_that_accept_it():

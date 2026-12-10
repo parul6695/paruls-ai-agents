@@ -24,6 +24,11 @@ PRICING: dict[str, dict[str, float]] = {
     "gpt-4o": {"input": 2.50, "output": 10.00},
     "gpt-4o-mini": {"input": 0.15, "output": 0.60},
     "text-embedding-3-small": {"input": 0.02, "output": 0.0},
+    # Current tiers, from OpenRouter's public price list on 2026-12-10. Re-check on refresh.
+    "gpt-6-luna": {"input": 0.10, "output": 0.50},
+    "gpt-6.1-terra": {"input": 1.00, "output": 5.00},
+    "gpt-6.2-sol": {"input": 2.00, "output": 10.00},
+    "gpt-6.2-astra": {"input": 8.00, "output": 40.00},
 }
 try:
     PRICING.update(json.loads(os.getenv("AEGIS_MODEL_PRICES") or "{}"))

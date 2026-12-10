@@ -54,16 +54,27 @@ _CREW_STORAGE = ARTIFACTS_DIR / "crewai_storage"
 _CREW_STORAGE.mkdir(exist_ok=True)
 os.environ.setdefault("CREWAI_STORAGE_DIR", str(_CREW_STORAGE))
 
-CHEAP_MODEL = os.getenv("AEGIS_CHEAP_MODEL", "gpt-4o-mini")
-SMART_MODEL = os.getenv("AEGIS_SMART_MODEL", "gpt-4o")
-EMBED_MODEL = os.getenv("AEGIS_EMBED_MODEL", "text-embedding-3-small")
-# LLM-as-judge model. Should differ from SMART_MODEL (ideally another provider): a model
-# grading its own output inflates scores. Falls back to SMART_MODEL, and eval results
-# record `self_judged: true` when that happens.
-JUDGE_MODEL = os.getenv("AEGIS_JUDGE_MODEL") or SMART_MODEL
-# CrewAI agents (LiteLLM-style "provider/model"). Defaults to the cheap model on OpenAI,
-# or on your AEGIS_LLM_BASE_URL endpoint when one is set (see crew/finance_crew.py).
-CREW_MODEL = os.getenv("AEGIS_CREW_MODEL") or f"openai/{CHEAP_MODEL}"
+# Defaults chosen by measurement (bake-off 2026-12-10, see ARCHITECTURE.md "Current state"):
+# - CHEAP (categorize, PDF structuring, CSV headers; no tool calls): gpt-6-luna scored 99%
+#   vs 93% for the old gpt-4o-mini on the 75-row synthetic test split, at ~$0.00002/txn.
+# - SMART (tool-calling chat + MCP client): gpt-6.1-terra answered every grounded-chat check
+#   correctly and is cheaper than gpt-4o ($1/$5 vs $2.50/$10 per 1M), ~6s vs ~4s per answer.
+#   aegis/llm.py turns reasoning off for its tool turns (required on Chat Completions).
+#   gpt-4o and gpt-6-luna also pass; gpt-6.2-sol cannot call tools without the Responses API.
+# Use bare names here; the gateway path adds the provider prefix.
+CHEAP_MODEL = os.getenv("AEGIS_CHEAP_MODEL") or "gpt-6-luna"
+SMART_MODEL = os.getenv("AEGIS_SMART_MODEL") or "gpt-6.1-terra"
+EMBED_MODEL = os.getenv("AEGIS_EMBED_MODEL") or "text-embedding-3-small"
+# LLM-as-judge model. Must differ from SMART_MODEL: a model grading its own output inflates
+# scores. Eval results record `self_judged: true` if you set them equal.
+# Default gpt-6.2-sol: a different (stronger) model than SMART, and the judge makes no tool
+# calls so the Responses-API limitation doesn't apply. Verified: faithful summary 5/5,
+# invented numbers 1/5. Prefer a different provider when you have a gateway key.
+JUDGE_MODEL = os.getenv("AEGIS_JUDGE_MODEL") or "gpt-6.2-sol"
+# CrewAI agents (LiteLLM-style "provider/model"); uses AEGIS_LLM_BASE_URL when set.
+# Pinned (not derived from CHEAP_MODEL): CrewAI's LLM can't turn reasoning off, and gpt-6
+# models reject tool calls with reasoning on via Chat Completions (verified 2026-12-10).
+CREW_MODEL = os.getenv("AEGIS_CREW_MODEL") or "openai/gpt-4o-mini"
 # Phase 9: if set (e.g. ft:gpt-4o-mini:...:abc), the categorizer uses the
 # fine-tuned model instead of CHEAP_MODEL for the LLM-fallback path.
 FT_MODEL = os.getenv("AEGIS_FT_MODEL")

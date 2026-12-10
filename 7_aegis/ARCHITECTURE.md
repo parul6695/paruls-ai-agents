@@ -36,7 +36,7 @@ transaction.
 | **Privacy modes** | `AEGIS_OFFLINE=1` never calls an LLM. `AEGIS_LLM_BASE_URL` sends the optional fallback to a local model (e.g. Ollama). | `config.py` |
 | **Other interfaces** | Gradio chat with RAG, CrewAI crew (analyst → critic → notifier), observability dashboard, feedback-review UI, public demo Space (sample data only). | `chat/`, `crew/`, `dashboard/`, `feedback/`, `space_app.py` |
 | **Trust layer** | Cost/latency/trace logging, groundedness + LLM-judge metrics, drift gate, feedback → retrain loop. | `observability/`, `eval/`, `feedback/` |
-| **Quality gate** | 59 offline tests (categorizer, detectors, analysis, MCP end-to-end, injection, model plumbing) plus an accuracy gate, run in CI on every change. CI also blocks private package mirrors in `uv.lock`. | `tests/`, `.github/workflows/aegis-ci.yml` |
+| **Quality gate** | 63 offline tests (categorizer, detectors, analysis, MCP end-to-end, injection, model plumbing) plus an accuracy gate, run in CI on every change. CI also blocks private package mirrors in `uv.lock`. | `tests/`, `.github/workflows/aegis-ci.yml` |
 
 Where data lives: everything Aegis writes goes to `AEGIS_HOME`. Installed: `~/.aegis`
 (statements in `~/.aegis/statements/`). Source checkout: this folder, with statements in the
@@ -80,71 +80,83 @@ asks for, so for a fully on-device setup, pair Aegis with a local host model and
 
 ### Models in use, and whether they are current
 
-| Purpose | Model (setting) | Used by | Current? |
+_Models last reviewed: 2026-12-10, by measurement (below)._
+
+| Purpose | Model (setting) | Used by | Status |
 |---|---|---|---|
-| Main categorization | Keyword rules + TF-IDF/logistic regression | `categorizer.py` | ✅ Not an LLM, so it doesn't age. It was the most accurate option in our own benchmark (100% vs 94% for `gpt-4o-mini`). |
-| Unknown merchants, messy PDFs, CSV header mapping | `gpt-4o-mini` (`AEGIS_CHEAP_MODEL`) | `categorizer.py`, `pdf_source.py`, `csv_mapper.py` | ❌ Released mid-2024; superseded |
-| Chat answers, leak summaries, MCP demo client | `gpt-4o` (`AEGIS_SMART_MODEL`) | `chat/agent.py`, `monitor/leaks.py`, `mcp/client.py` | ❌ Released 2024; superseded |
-| LLM judge (eval) | `AEGIS_JUDGE_MODEL`, defaults to `gpt-4o` | `eval/metrics.py` | ❌ Superseded, and self-judging by default |
-| CrewAI agents | `openai/gpt-4o-mini` (`AEGIS_CREW_MODEL`) | `crew/finance_crew.py` | ❌ Superseded (now configurable) |
-| Embeddings for semantic search | `text-embedding-3-small` (`AEGIS_EMBED_MODEL`) | `rag/` | ⚠️ Still works and is cheap, but it's a 2024 model and needs the cloud |
-| OpenAI fine-tuning base | `gpt-4o-mini-2024-07-18` | `finetune/openai_finetune.py` | ❌ OpenAI disabled self-serve fine-tuning (403) |
-| QLoRA fine-tuning | `meta-llama/Llama-3.2-1B-Instruct` | `finetune/qlora_colab.py` | ❌ 2024; newer small open models exist |
-| Model comparison list | `gpt-4o-mini`, `claude-haiku-4.5`, `gemini-2.5-flash`, `llama-3.3-70b` (`AEGIS_FRONTIER_MODELS`) | `eval/frontier_bakeoff.py` | ❌ Each is one or more generations old |
+| Main categorization | Keyword rules + TF-IDF/logistic regression | `categorizer.py` | ✅ Not an LLM, so it doesn't age. 100% on the synthetic test split at 0.15 ms and $0 |
+| Unknown merchants, messy PDFs, CSV header mapping | **`gpt-6-luna`** (`AEGIS_CHEAP_MODEL`) | `categorizer.py`, `pdf_source.py`, `csv_mapper.py` | ✅ Current cheap tier. Won the bake-off (99% vs 93% for the old `gpt-4o-mini`); all three JSON paths verified live |
+| Chat answers, leak summaries, MCP demo client | **`gpt-6.1-terra`** (`AEGIS_SMART_MODEL`) | `chat/agent.py`, `monitor/leaks.py`, `mcp/client.py` | ✅ Current mid tier. Answered every grounded-chat check correctly; cheaper than `gpt-4o` |
+| LLM judge (eval) | **`gpt-6.2-sol`** (`AEGIS_JUDGE_MODEL`) | `eval/metrics.py` | ✅ Different, stronger model than SMART, so no self-grading. Scored a faithful summary 5/5 and an invented one 1/5 |
+| CrewAI agents | `openai/gpt-4o-mini` (`AEGIS_CREW_MODEL`) | `crew/finance_crew.py` | ⚠️ Deliberately pinned: CrewAI can't turn reasoning off, which GPT-6 models require for tool calls |
+| Embeddings for semantic search | `text-embedding-3-small` (`AEGIS_EMBED_MODEL`) | `rag/` | ✅ Still OpenAI's newest embedding model. Cloud-only |
+| OpenAI fine-tuning base | `gpt-4o-mini-2024-07-18` | `finetune/openai_finetune.py` | ❌ Kept for reference; OpenAI disabled self-serve fine-tuning (403) |
+| QLoRA fine-tuning | `meta-llama/Llama-3.2-1B-Instruct` | `finetune/qlora_colab.py` | ❌ 2024; rerun on a current small open model |
+| Cross-provider comparison list | `gpt-6-luna`, `gpt-4o-mini`, `claude-haiku-5.5`, `gemini-3.5-flash-lite`, `qwen4-35b-a3b`, `mistral-small-2603` (`AEGIS_FRONTIER_MODELS`) | `eval/frontier_bakeoff.py` | ⏳ IDs verified on OpenRouter; not yet run (the gateway account has no credits) |
 
-**Impact:** low for the product, high for credibility. The MCP tools need no LLM at all,
-because rules and classical ML do the work. The LLMs only cover edge cases, the chat UI, and
-the demos, but outdated model names are the first thing a technical reviewer notices.
+### How the defaults were chosen (2026-12-10)
 
-### Recommended model changes
+**Categorization bake-off**: 75 synthetic transactions (`data/finetune_test.jsonl`), one
+model call each, run directly against OpenAI. Reproduce with
+`uv run --no-config python -m aegis.eval.frontier_bakeoff data/finetune_test.jsonl`.
 
-Principle: **let the benchmark pick, not the brand.** The bake-off harness already exists, so
-each change below means "add the candidate, rerun, adopt the winner". Note that this document
-was written with Claude, and Claude models appear below as candidates; the bake-off, not this
-document, should decide.
+| Model | Accuracy | Avg latency | Cost for 75 |
+|---|---|---|---|
+| `gpt-6-luna` | 99% | 838 ms | $0.0013 |
+| `gpt-4o` | 99% | 516 ms | $0.0116 |
+| `gpt-6.1-terra` | 99% | 1140 ms | $0.0087 |
+| `gpt-6.2-sol` | 97% | 1010 ms | $0.0130 |
+| `gpt-4o-mini` (old default) | 93% | 671 ms | $0.0007 |
+| Rules + classical ML (shipped first) | 100% | 0.15 ms | $0 |
 
-**1. Make every model configurable ✅ done in v0.2**
-- CrewAI agents read `AEGIS_CREW_MODEL` (no model in YAML) and use `AEGIS_LLM_BASE_URL` when set.
-- The LLM judge reads `AEGIS_JUDGE_MODEL`. Every eval record stores `judge_model` and
-  `self_judged`, so a run where a model graded itself is visible. **Set a judge from a
-  different provider before trusting judge scores.**
-- All 11 chat calls go through `aegis/llm.py`. If a model rejects `temperature`, it retries
-  without it and remembers that, so no hardcoded list of model names is needed.
-- Prices for new models come from `AEGIS_MODEL_PRICES` (JSON). Calls to unpriced models are
-  marked `priced: false`, and the dashboard shows the count instead of silently reporting $0.
-- Tests guard all of this, including one that fails if any code calls the SDK directly.
+With 75 rows, 1–2 errors is within noise, so the 97–99% group is effectively tied. The gap
+to `gpt-4o-mini` is the real signal. The classical model's 100% is on synthetic data from the
+same generator it trained on. On real merchant strings it scored 54% → 75% after feedback,
+which is why the LLM fallback still matters.
 
-So **changing a model is now a settings change**: edit `.env`, rerun the bake-off, compare.
+**Grounded tool-calling check**: three questions with known answers on the sample data,
+asked through the real chat agent (total spend $339.97; Spotify +$2.00/mo; groceries $92.31).
 
-**2. Default local path (fits the local-first positioning)**
-- LLM fallback: a small open-weight model through Ollama via `AEGIS_LLM_BASE_URL`. Candidates
-  to benchmark: a recent Qwen small model and a recent Llama/Gemma small model.
-  Categorization and header mapping are narrow tasks, and a 1–8B model is usually enough.
-- Embeddings: a local embedding model through the same endpoint. Better still, retire
-  embeddings over transactions once the code-executing analyst (next steps, #4) replaces RAG.
+| Model | Result | Avg time per answer |
+|---|---|---|
+| `gpt-4o` | 3/3 | ~4 s |
+| `gpt-6.1-terra` | 3/3 | ~6 s |
+| `gpt-6-luna` | 3/3 | ~4 s |
+| `gpt-6.2-sol` | Cannot call tools on Chat Completions (needs the Responses API) | n/a |
 
-**3. Default cloud path (optional, for users who opt in)**
-- Cheap tier (categorization, PDF structuring): a current small, fast model. Candidates:
-  Claude Haiku 5.5, plus the current small OpenAI and Gemini models.
-- Smart tier (chat, summaries, agents): a current mid-tier model. Candidates: Claude Sonnet
-  5.5, plus the current OpenAI and Gemini mid-tier models.
-- Route them through the existing OpenAI-compatible gateway setting (`AEGIS_GATEWAY_BASE_URL`,
-  e.g. OpenRouter), so one key reaches every provider. **Verify exact model slugs on the
-  gateway before configuring.** The names here are model families, not checked slugs.
+Three questions is a smoke test, not a benchmark. Expanding it into a real tool-calling eval
+is on the next-steps list.
 
-**4. Fine-tuning**
-- Remove the OpenAI fine-tuning path from the default story; it is unavailable to new accounts.
-- Re-run QLoRA on a current small open model and compare it against the classical model.
-  Keep it only if it beats TF-IDF + logistic regression on accuracy per dollar.
+**Two incompatibilities found, and now handled automatically by `aegis/llm.py`:**
+1. GPT-6 models reject a custom `temperature` → resent without it.
+2. GPT-6 models reject tool calls while reasoning is on (Chat Completions) → tool-calling
+   turns are resent with `reasoning_effort="none"`. Turns without tools keep reasoning on.
+   Models that refuse even that (`gpt-6.2-sol`) raise `ModelNeedsResponsesAPI` with a
+   clear message instead of an opaque 400.
 
-**5. Keep it current without rewriting code**
-- Model names live only in env/config, never in code or YAML (enforced by #1).
-- Pin dated model snapshots where the provider offers them, so behavior doesn't drift silently.
-- Run the bake-off on a schedule (e.g. a quarterly CI job with a small budgeted key) and
-  record results in `artifacts/`. Adopt a new model only when it wins on the golden set.
-- Keep a short "models last reviewed: <date>" line in this section and update it when you rerun.
+Both were caught by running against real models, not predicted by docs. The tests encode the
+real error strings so a regression fails CI.
 
-_Models last reviewed: 2026-12-09._
+### Recommended model changes from here
+
+Principle: **let the benchmark pick, not the brand.** This document was written with
+Claude, and Claude models appear below as candidates; the comparison, not this document,
+should decide.
+
+1. **Fund the gateway (~$5 on OpenRouter) and run the cross-provider comparison**
+   (`AEGIS_FRONTIER_MODELS` in `.env.example` lists the verified IDs). Then set a judge from
+   a different provider than SMART.
+2. **Migrate tool-calling turns to OpenAI's Responses API.** This unlocks `gpt-6.2-sol` and
+   lets tool calls keep reasoning on. CrewAI stays on `gpt-4o-mini` until its LLM layer
+   supports this.
+3. **Local path:** benchmark `qwen4-35b-a3b` (open weights, Apache-2.0) through Ollama as
+   the default `AEGIS_LLM_BASE_URL` model, and a local embedding model.
+4. **Grow the 3-question check into a real tool-calling eval** in CI (budgeted key) before
+   trusting any future smart-tier switch.
+5. **Fine-tuning:** retire the OpenAI path; rerun QLoRA on a current small open model and
+   keep it only if it beats the classical model per dollar.
+6. **Process:** model names live only in config; pin dated snapshots where offered; rerun the
+   comparison quarterly; update "models last reviewed" at the top of this section.
 
 ### What's next
 
@@ -152,7 +164,7 @@ The full ordered list is in `PLAN.md` → "Product direction". In short:
 
 1. **Ship v0.2:** merge, release to PyPI, list in MCP + skills directories, launch post.
 2. **Validate demand:** landing page + waitlist, 15–20 user conversations.
-3. **Model refresh:** pick current names (verify on the gateway), set them in `.env`, rerun the bake-off, adopt the winners.
+3. **Model refresh ✅ OpenAI tier done** (luna / terra / sol). Next: the cross-provider comparison, then the Responses API migration.
 4. **Code-executing analyst** (trimmed Phase 8): exact answers over the full transaction
    history in a sandbox, replacing semantic search over structured data.
 5. **Approval-gated actions** (Phase 7, LangGraph): draft a cancellation or dispute and act
